@@ -1,0 +1,147 @@
+import {spawn} from "node:child_process";
+import {mkdtemp,readFile,readdir,writeFile,mkdir} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join,resolve} from "node:path";
+import assert from "node:assert/strict";
+const data=await mkdtemp(join(tmpdir(),"dialect-desktop-"));
+const sleep=ms=>new Promise(done=>setTimeout(done,ms));
+async function launch(){
+ const child=spawn(resolve("release/LostInTranscription/LostInTranscription.exe"),["--offline-demo","--acceptance"],{env:{...process.env,LIT_TEST_DATA:data},windowsHide:true,stdio:"ignore"});
+ let ws;
+ try{
+  for(let n=0;n<120;n++){
+   if(child.exitCode!==null)throw Error("Desktop exited "+child.exitCode);
+   try{const targets=await(await fetch("http://127.0.0.1:19347/json/list")).json();const page=targets.find(t=>t.url.startsWith("file:"));if(page){ws=new WebSocket(page.webSocketDebuggerUrl);break}}catch{}
+   await sleep(250)
+  }
+  assert.ok(ws,"Desktop debugging endpoint missing");
+  await new Promise((ok,no)=>{ws.onopen=ok;ws.onerror=no});
+  const pending=new Map();let seq=0;
+  ws.onmessage=e=>{const msg=JSON.parse(e.data);pending.get(msg.id)?.(msg);pending.delete(msg.id)};
+  async function command(method,params){
+   const id=++seq,wait=new Promise(ok=>pending.set(id,ok));
+   ws.send(JSON.stringify({id,method,params}));
+   const reply=await wait;
+   if(reply.error)throw Error(JSON.stringify(reply.error));
+   return reply.result;
+  }
+  async function evaluate(expression){
+   const result=await command("Runtime.evaluate",{expression,returnByValue:true,awaitPromise:true,userGesture:true});
+   if(result.exceptionDetails)throw Error(JSON.stringify(result.exceptionDetails));
+   return result.result.value;
+  }
+  async function until(expr){for(let n=0;n<100;n++){if(await evaluate(expr))return;await sleep(150)}throw Error("Timeout: "+expr+" "+await evaluate("document.body.innerText"))}
+  async function click(label){const expr="Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+")";await until("!!("+expr+")");await evaluate("("+expr+").click()")}
+  await until("!!document.querySelector('#home button')");
+  async function capture(name){
+    const result=await command("Page.captureScreenshot",{format:"png",optimizeForSpeed:true});
+    await mkdir("verification/screens",{recursive:true});
+    await writeFile("verification/screens/"+name+".png",Buffer.from(result.data,"base64"));
+  }
+  async function reduceMotion(enabled=true){
+    await command("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:enabled?"reduce":"no-preference"}]});
+    assert.equal(await evaluate("matchMedia('(prefers-reduced-motion: reduce)').matches"),enabled);
+  }
+  return {command,evaluate,click,until,capture,reduceMotion,async close(){ws.close();const done=new Promise(ok=>child.once("exit",ok));child.kill();await done;await sleep(250)}}
+ }catch(e){ws?.close();child.kill();throw e}
+}
+async function assertRailCentered(ui,context){
+ const delta=await ui.evaluate(`(()=>{
+   const handoff=document.querySelector('.handoff');
+   const current=document.querySelector('.rail li.now');
+   // A hidden Electron window can defer animation frames. Measure the settled geometry.
+   for(const el of [handoff,current.querySelector('.node')]){
+     el?.getAnimations().filter(a=>a instanceof CSSTransition).forEach(a=>a.finish());
+   }
+   const ring=handoff.firstElementChild.getBoundingClientRect();
+   const node=current.querySelector('b').getBoundingClientRect();
+   return {x:(ring.left+ring.right-node.left-node.right)/2,y:(ring.top+ring.bottom-node.top-node.bottom)/2};
+ })()`);
+ assert.ok(Math.abs(delta.x)<0.25 && Math.abs(delta.y)<0.25,
+   `${context}: ring center offset (${delta.x}, ${delta.y}) CSS pixels`);
+}
+async function checkReplayRail(ui,count){
+ assert.equal(await ui.evaluate("document.querySelectorAll('#replay .rail .node').length"),count);
+ for(const index of [0,Math.floor(count/2),count-1,0]){
+   await ui.evaluate(`document.querySelectorAll('.rail .node')[${index}].click()`);
+   await ui.until(`document.querySelectorAll('.rail li')[${index}].matches('.now')`);
+   await assertRailCentered(ui,`${count}-seat replay, node ${index+1}`);
+ }
+}
+async function checkRailPointerStates(ui){
+ await ui.command("DOM.enable",{});
+ await ui.command("CSS.enable",{});
+ const {root}=await ui.command("DOM.getDocument",{});
+ const {nodeId}=await ui.command("DOM.querySelector",{nodeId:root.nodeId,selector:".rail .now button"});
+ try{
+   for(const forcedPseudoClasses of [["hover"],["hover","active"]]){
+     await ui.command("CSS.forcePseudoState",{nodeId,forcedPseudoClasses});
+     await assertRailCentered(ui,`replay button ${forcedPseudoClasses.join("+")}`);
+   }
+ }finally{await ui.command("CSS.forcePseudoState",{nodeId,forcedPseudoClasses:[]})}
+}
+let ui=await launch();
+try{
+ await sleep(600);await ui.capture("home");await ui.click("AI 玩家配置");await ui.until("!!document.querySelector('.routing')");await ui.evaluate("document.querySelector('.routing').open=true");await ui.click("使用 3.1 Flash 方言预设");await ui.capture("backend");await ui.click("保存配置");await ui.until("!!document.querySelector('#home')");assert.equal(await ui.evaluate("window.game.settings().then(v=>v.settings.cloud.BAILIAN_VOICE_YUE)"),"longanhuan_v3.1");
+ await ui.click("设置");await ui.evaluate("document.querySelector('input[type=checkbox]').click()");await ui.click("保存设置");
+ await ui.click("开始游戏");await ui.evaluate("document.querySelector('input[type=radio]').click()");
+ await ui.click("开始");await ui.until("!!document.querySelector('#turn button')");await ui.evaluate("document.querySelector('.hold-talk').dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true}))");await ui.until("document.querySelector('.hold-talk')?.getAttribute('aria-label')==='松开结束'");await sleep(1200);await ui.evaluate("document.querySelector('.hold-talk').dispatchEvent(new KeyboardEvent('keyup',{key:' ',bubbles:true}))");await ui.until("!!document.querySelector('audio')");await ui.click("提交录音");
+
+ // The same mounted visualizer changes from listening to transmitting during AI handoff.
+ await ui.until("document.querySelector('.signal-stage')?.dataset.receiving==='true'");
+ await ui.evaluate("void (window.acceptanceWaiting=document.querySelector('.signal-stage'))");
+ await ui.until("document.querySelector('.signal-stage')?.dataset.receiving==='false'");
+ assert.equal(await ui.evaluate("window.acceptanceWaiting===document.querySelector('.signal-stage')"),true);
+ await ui.until("!!document.querySelector('#replay')");
+ await ui.until("document.querySelector('audio')?.readyState>=1");
+ await sleep(550);await ui.capture("replay");
+ assert.ok(await ui.evaluate("document.querySelector('.page-title').getBoundingClientRect().bottom < document.querySelector('.comparison').getBoundingClientRect().top"),"replay title overlaps original text");
+ assert.ok(await ui.evaluate("Math.abs(document.querySelector('.topline').getBoundingClientRect().top-document.querySelector('.gear').getBoundingClientRect().top)<12"),"HUD alignment");
+ await checkReplayRail(ui,4);await checkRailPointerStates(ui);
+ await ui.until("document.querySelector('audio')?.readyState>=1");
+ await ui.evaluate("document.querySelector('.transport .toggle').click()");
+ await ui.until("Number(document.querySelector('.transport input').value)>0");
+ await ui.evaluate("document.querySelector('.transport .rewind').click()");
+ await ui.until("document.querySelector('audio').paused && Number(document.querySelector('.transport input').value)===0");
+
+ const anchors="[...document.querySelectorAll('#replay .comparison,#replay .reactions')].map(el=>el.getBoundingClientRect().top)";
+ const originalAnchors=await ui.evaluate(anchors);
+ assert.equal(originalAnchors.length,2);
+ await ui.evaluate("document.querySelectorAll('.node')[1].click()");
+ await ui.until("!!document.querySelector('#detail') && !document.querySelector('audio')");
+ const textAnchors=await ui.evaluate(anchors);
+ originalAnchors.forEach((top,i)=>assert.ok(Math.abs(top-textAnchors[i])<2,"replay controls shifted when changing medium"));
+ await ui.evaluate("document.querySelectorAll('.node')[2].click()");
+ await ui.until("document.querySelector('audio')?.readyState>=1 && !document.querySelector('#detail')");
+ await ui.evaluate("document.querySelectorAll('.node')[0].click()");
+ await ui.until("document.querySelector('.rail li[aria-current=step]')===document.querySelector('.rail li') && document.querySelectorAll('audio').length===1 && document.querySelector('audio').readyState>=1");
+ const ids=await readdir(join(data,"games"));let played;
+ for(const id of ids){const log=JSON.parse(await readFile(join(data,"games",id,"replay.json")));if(log.seats.length===4)played=log}
+ assert.ok(played?.moves[0].seat.human);const wav=await readFile(join(data,"games",played.id,played.moves[0].audio));assert.equal(wav.readUInt32LE(24),16000);assert.ok(wav.length>4000);
+ const {createHash}=await import("node:crypto");assert.ok((await ui.evaluate("window.game.captureHashes()")).includes(createHash("sha256").update(wav).digest("hex")));
+ await ui.close();ui=await launch();await ui.reduceMotion();assert.equal(await ui.evaluate("window.game.settings().then(v=>v.settings.large)"),true);await ui.click("开始游戏");await ui.click("历史");
+ await ui.until("!!document.querySelector('.archive-list button')");await ui.evaluate("document.querySelector('.archive-list button').click()");await ui.until("!!document.querySelector('audio')");
+ await ui.evaluate("document.querySelector('.gear').click()");await ui.click("回到主界面");await ui.click("开始游戏");await ui.evaluate("document.querySelectorAll('input[type=radio]')[1].click()");await ui.click("开始");
+ await ui.until("!!document.querySelector('.signal-stage .equalizer i')");
+ assert.equal(await ui.evaluate("getComputedStyle(document.querySelector('.equalizer i')).animationName"),"none");
+ await ui.until("!!document.querySelector('textarea') && !!document.querySelector('audio')");
+
+ await ui.evaluate("(()=>{const t=document.querySelector('textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'听日下昼四点见。');t.dispatchEvent(new Event('input',{bubbles:true}));})()");
+ await ui.evaluate("document.querySelector('.gear').click()");await ui.click("设置");await ui.click("保存设置");await ui.click("继续游戏");
+ assert.equal(await ui.evaluate("document.querySelector('textarea').value"),"听日下昼四点见。");await ui.click("提交听写");await ui.until("!!document.querySelector('#replay')");
+ await ui.command("Emulation.setDeviceMetricsOverride",{width:801,height:600,deviceScaleFactor:1.25,mobile:false});
+ try{await checkReplayRail(ui,6)}finally{await ui.command("Emulation.clearDeviceMetricsOverride",{})}
+ await ui.click("再玩一局");
+ await ui.evaluate("(()=>{const mode=document.querySelector('#lobby select');mode.value='false';mode.dispatchEvent(new Event('change',{bubbles:true}))})()");
+ await ui.evaluate("document.querySelectorAll('#lobby input[type=radio]')[2].click()");
+ await ui.click("开始");await ui.until("!!document.querySelector('#replay')");
+ await checkReplayRail(ui,8);
+ // Hold the offline host on an AI turn while the compositor draws the waiting screen.
+ await ui.reduceMotion(false);await ui.click("再玩一局");await ui.click("开始");
+ await ui.until("!!document.querySelector('.signal-stage')");
+ assert.equal(await ui.evaluate("window.game.pause().then(view=>view.status)"),"paused");
+ await assertRailCentered(ui,"active game");
+ await sleep(250);await ui.capture("waiting");
+ assert.ok(await ui.evaluate("!!document.querySelector('.signal-stage')"));
+ console.log("PASS packaged desktop, microphone upload hash, centered 4/6/8-seat rail, stable handoff and replay controls, reduced-motion dictation across pause, persisted settings and reopened replay");
+}finally{await ui.close()}

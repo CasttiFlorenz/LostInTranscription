@@ -1,0 +1,11 @@
+import {build} from "esbuild";
+import {mkdir,copyFile} from "node:fs/promises";
+import {existsSync} from "node:fs";
+await mkdir("dist/samples",{recursive:true});
+for(const name of ["four","ten"])await copyFile("prototype/"+name+".wav","dist/samples/"+name+".wav");
+for(const name of ["main","preload"])await build({entryPoints:["src/"+name+".ts"],bundle:true,platform:"node",target:"node22",external:["electron"],format:"cjs",outfile:"dist/"+name+".cjs"});
+await build({entryPoints:["src/app.tsx"],bundle:true,platform:"browser",jsx:"automatic",define:{"process.env.NODE_ENV":'"production"'},outfile:"dist/app.js"});
+for(const name of ["style.css","replay-motion.css"])await copyFile("src/"+name,"dist/"+name);
+await copyFile("src/index.html","dist/index.html");
+await import("node:fs/promises").then(fs=>fs.cp("examples","dist/examples",{recursive:true}));
+if(existsSync(".env.example"))await copyFile(".env.example","dist/environment.template");

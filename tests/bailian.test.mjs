@@ -1,0 +1,24 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {offlineProvider} from "../src/offline.ts";
+import {paths} from "../src/bailian.ts";
+const signal = new AbortController().signal;
+test("offline contracts: synthesis, unauthenticated download, exact bytes to ASR",async t=>{
+ const m=await offlineProvider("prototype");t.after(m.close);
+ const text="宫廷玉液酒，一百八一杯。";
+ const url=await m.provider.synthesize(text,"粤语",signal);
+ const bytes=await m.provider.download(url,signal);
+ assert.equal(await m.provider.recognize(bytes,signal),text);
+ assert.deepEqual(m.events.map(x=>x.auth),[true,false,true]);
+ assert.deepEqual(m.events.at(-1).bytes,bytes);
+ await assert.rejects(m.provider.download("https://example.invalid/audio",signal),/禁止/);
+ Object.assign(m.fault,{path:paths.asr,empty:true});
+ await assert.rejects(m.provider.recognize(bytes,signal),/空文本/);
+ Object.assign(m.fault,{path:"/four.wav",status:410});
+ await assert.rejects(m.provider.download(url,signal),/过期/);
+ Object.assign(m.fault,{path:paths.tts,status:429});
+ await assert.rejects(m.provider.synthesize(text,"普通话",signal),/限流/);
+ Object.assign(m.fault,{path:paths.tts,status:200,empty:false,delay:100});m.provider.timeoutMs=10;
+ await assert.rejects(m.provider.synthesize(text,"普通话",signal),{name:"TimeoutError"});
+ await assert.rejects(m.provider.synthesize(text,"普通话",AbortSignal.abort()),{name:"AbortError"});
+});
