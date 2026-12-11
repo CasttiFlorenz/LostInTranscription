@@ -1,4 +1,4 @@
-/* Keep the transport, transcript and reaction buttons anchored when changing nodes. */
+/* Keep replay controls anchored when changing nodes. */
 .replay-track .replay-output {
   block-size: clamp(72px, 10dvh, 96px);
   display: grid;

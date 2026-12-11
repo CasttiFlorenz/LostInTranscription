@@ -35,8 +35,8 @@ async function launch(){
   await until("!!document.querySelector('#home button')");
   async function capture(name){
     const result=await command("Page.captureScreenshot",{format:"png",optimizeForSpeed:true});
-    await mkdir("verification/screens",{recursive:true});
-    await writeFile("verification/screens/"+name+".png",Buffer.from(result.data,"base64"));
+    await mkdir("dev-docs/verification/screens",{recursive:true});
+    await writeFile("dev-docs/verification/screens/"+name+".png",Buffer.from(result.data,"base64"));
   }
   async function reduceMotion(enabled=true){
     await command("Emulation.setEmulatedMedia",{features:[{name:"prefers-reduced-motion",value:enabled?"reduce":"no-preference"}]});
@@ -83,7 +83,7 @@ async function checkRailPointerStates(ui){
 let ui=await launch();
 try{
  await sleep(600);await ui.capture("home");await ui.click("AI 玩家配置");await ui.until("!!document.querySelector('.routing')");await ui.evaluate("document.querySelector('.routing').open=true");await ui.click("使用 3.1 Flash 方言预设");await ui.capture("backend");await ui.click("保存配置");await ui.until("!!document.querySelector('#home')");assert.equal(await ui.evaluate("window.game.settings().then(v=>v.settings.cloud.BAILIAN_VOICE_YUE)"),"longanhuan_v3.1");
- await ui.click("设置");await ui.evaluate("document.querySelector('input[type=checkbox]').click()");await ui.click("保存设置");
+ await ui.click("设置");assert.equal(await ui.evaluate("document.body.innerText.includes('大字模式')"),false);await ui.click("保存设置");
  await ui.click("开始游戏");await ui.evaluate("document.querySelector('input[type=radio]').click()");
  await ui.click("开始");await ui.until("!!document.querySelector('#turn button')");await ui.evaluate("document.querySelector('.hold-talk').dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true}))");await ui.until("document.querySelector('.hold-talk')?.getAttribute('aria-label')==='松开结束'");await sleep(1200);await ui.evaluate("document.querySelector('.hold-talk').dispatchEvent(new KeyboardEvent('keyup',{key:' ',bubbles:true}))");await ui.until("!!document.querySelector('audio')");await ui.click("提交录音");
 
@@ -104,7 +104,7 @@ try{
  await ui.evaluate("document.querySelector('.transport .rewind').click()");
  await ui.until("document.querySelector('audio').paused && Number(document.querySelector('.transport input').value)===0");
 
- const anchors="[...document.querySelectorAll('#replay .comparison,#replay .reactions')].map(el=>el.getBoundingClientRect().top)";
+ const anchors="[...document.querySelectorAll('#replay .comparison,#replay .feedback')].map(el=>el.getBoundingClientRect().top)";
  const originalAnchors=await ui.evaluate(anchors);
  assert.equal(originalAnchors.length,2);
  await ui.evaluate("document.querySelectorAll('.node')[1].click()");
@@ -119,7 +119,7 @@ try{
  for(const id of ids){const log=JSON.parse(await readFile(join(data,"games",id,"replay.json")));if(log.seats.length===4)played=log}
  assert.ok(played?.moves[0].seat.human);const wav=await readFile(join(data,"games",played.id,played.moves[0].audio));assert.equal(wav.readUInt32LE(24),16000);assert.ok(wav.length>4000);
  const {createHash}=await import("node:crypto");assert.ok((await ui.evaluate("window.game.captureHashes()")).includes(createHash("sha256").update(wav).digest("hex")));
- await ui.close();ui=await launch();await ui.reduceMotion();assert.equal(await ui.evaluate("window.game.settings().then(v=>v.settings.large)"),true);await ui.click("开始游戏");await ui.click("历史");
+ await ui.close();ui=await launch();await ui.reduceMotion();assert.equal(await ui.evaluate("window.game.settings().then(v=>v.settings.subtitles)"),true);await ui.click("开始游戏");await ui.click("历史");
  await ui.until("!!document.querySelector('.archive-list button')");await ui.evaluate("document.querySelector('.archive-list button').click()");await ui.until("!!document.querySelector('audio')");
  await ui.evaluate("document.querySelector('.gear').click()");await ui.click("回到主界面");await ui.click("开始游戏");await ui.evaluate("document.querySelectorAll('input[type=radio]')[1].click()");await ui.click("开始");
  await ui.until("!!document.querySelector('.signal-stage .equalizer i')");
@@ -143,5 +143,38 @@ try{
  await assertRailCentered(ui,"active game");
  await sleep(250);await ui.capture("waiting");
  assert.ok(await ui.evaluate("!!document.querySelector('.signal-stage')"));
- console.log("PASS packaged desktop, microphone upload hash, centered 4/6/8-seat rail, stable handoff and replay controls, reduced-motion dictation across pause, persisted settings and reopened replay");
+ await ui.command("Page.reload",{});await ui.until("!!document.querySelector('#home')");
+ await ui.evaluate("window.game.settings().then(v=>window.game.saveSettings({...v.settings,backend:'local',pool:['普通话']}))");
+ await ui.command("Page.reload",{});await ui.until("!!document.querySelector('#home')");
+ await ui.click("开始游戏");
+ await ui.evaluate("(()=>{const s=document.querySelector('[aria-label=题目来源]');s.value='custom';s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+ assert.equal(await ui.evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='开始').disabled"),true);
+ await ui.evaluate("(()=>{const t=document.querySelector('[aria-label=我的题目]');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(t,'明天下午三点在图书馆见。');t.dispatchEvent(new Event('input',{bubbles:true}))})()");
+ await ui.capture("custom-topic");await ui.click("开始");await ui.until("!!document.querySelector('.hold-talk')");
+ assert.ok((await ui.evaluate("document.body.innerText")).includes("明天下午三点在图书馆见。"));
+ await ui.evaluate("document.querySelector('.hold-talk').dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true}))");
+ await ui.until("document.querySelector('.hold-talk').getAttribute('aria-label')==='松开结束'");await sleep(1200);
+ await ui.evaluate("document.querySelector('.hold-talk').dispatchEvent(new KeyboardEvent('keyup',{key:' ',bubbles:true}))");
+ await ui.until("!!document.querySelector('audio')");await ui.click("提交录音");await ui.until("!!document.querySelector('#replay')");
+ await ui.evaluate("document.querySelector('.feedback-choice.flower').click()");
+ await ui.until("document.querySelector('.feedback-choice.flower').getAttribute('aria-pressed')==='true'");
+ await ui.evaluate("document.querySelectorAll('.node')[1].click()");
+ await ui.until("document.querySelector('.rail li[aria-current=step]')===document.querySelectorAll('.rail li')[1] && !document.querySelector('.feedback-choice.egg').disabled");
+ await ui.evaluate("document.querySelector('.feedback-choice.egg').click()");
+ await ui.until("document.querySelector('.feedback-choice.egg').getAttribute('aria-pressed')==='true'");
+ await ui.evaluate("document.querySelector('.transcript-switch').click()");
+ assert.equal(await ui.evaluate("document.querySelector('.transcript-switch').getAttribute('aria-pressed')"),"true");
+ await ui.capture("feedback");
+ const custom=await ui.evaluate("window.game.list().then(rows=>rows.find(r=>r.title==='明天下午三点在图书馆见。'))");
+ assert.equal(custom.flowers,1);assert.equal(custom.eggs,1);
+ await ui.command("Page.reload",{});await ui.until("!!document.querySelector('#home')");
+ await ui.click("开始游戏");await ui.click("历史");await ui.until("!!document.querySelector('.archive-list button')");
+ await ui.evaluate("document.querySelector('.archive-list button').click()");await ui.until("!!document.querySelector('#replay')");
+ assert.equal(await ui.evaluate("document.querySelectorAll('.feedback-marker').length"),2);
+ assert.equal(await ui.evaluate("document.querySelector('.feedback-choice.flower').getAttribute('aria-pressed')"),"true");
+ await ui.click("再玩一局");
+ await ui.evaluate("(()=>{const s=document.querySelector('[aria-label=我的接棒位置]');s.value='listen';s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+ await ui.click("开始");await ui.until("!!document.querySelector('[aria-label=听写稿]')");
+ assert.ok((await ui.evaluate("document.querySelector('.turn-language').textContent")).includes("普通话"));
+ console.log("PASS packaged desktop, microphone upload hash, 4/6/8-seat relay, pause, replay, custom first reader, Mandarin-only setup, listening language and persisted step feedback");
 }finally{await ui.close()}

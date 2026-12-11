@@ -64,21 +64,3 @@ export function judge(prompt:Prompt, transcripts:string[]){
       retained:facts.filter(f=>f.retained).length,total:facts.length,faithful,measurable:measurable.length,facts};
   });
 }
-export function mandarinResult(prompt:Prompt,text:string){
-  // Replace only known equivalents. Preserve unmarked details and unknown words verbatim.
-  const forms=new Map<string,string>();
-  for(const fact of prompt.facts){
-    for(const [canonical,variants] of Object.entries(fact.variants)){
-      for(const variant of variants)if(!forms.has(variant))forms.set(variant,canonical);
-    }
-  }
-  const keys=[...forms.keys()].sort((a,b)=>b.length-a.length);
-  const source=text.normalize("NFKC");
-  let normalized="";
-  for(let i=0;i<source.length;){
-    const match=keys.find(k=>source.startsWith(k,i));
-    normalized+=match?forms.get(match):source[i];
-    i+=match?.length??1;
-  }
-  return normalized;
-}

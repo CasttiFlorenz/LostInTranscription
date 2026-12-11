@@ -19,6 +19,17 @@ test("seeded seats pair language and alternate roles without adjacent repeated r
   }
 });
 
+test('Mandarin-only relay and explicit human seats',()=>{
+ for(const length of [4,6,8])for(const position of ['random','first','listen','later']){
+  const seats=lineup(['普通话'],length,true,1,false,position);
+  assert.ok(seats.every(s=>s.dialect==='普通话'));
+  const human=seats.find(s=>s.human);
+  if(position==='first')assert.equal(human.index,0);
+  if(position==='listen')assert.equal(human.index,1);
+  if(position==='later')assert.ok(human.index>=2);
+ }
+});
+
 test("shuffled listeners can match or cross dialects without repeating successive speakers",()=>{
  const outcomes=new Set();
  for(let seed=1;seed<=100;seed++){
