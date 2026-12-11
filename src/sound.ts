@@ -12,14 +12,6 @@ export function buttonSound(volume:number){
  void ctx.resume();
  note(ctx,520,ctx.currentTime,.06,volume/5000);
 }
-export function reactionSound(flower:boolean,volume:number){
- if(!volume)return;const c=context();void c.resume();const t=c.currentTime,v=volume/100;
- if(flower){[659,830,988,1318].forEach((f,i)=>note(c,f,t+i*.075,.32,.1*v));return}
- note(c,580,t,.28,.055*v,"triangle",165);note(c,180,t+.29,.24,.29*v,"sine",42);
- const n=c.createBuffer(1,Math.ceil(c.sampleRate*.13),c.sampleRate),samples=n.getChannelData(0);
- for(let i=0;i<samples.length;i++)samples[i]=(Math.random()*2-1)*Math.exp(-8*i/samples.length)*.33*v;
- const crack=c.createBufferSource();crack.buffer=n;crack.connect(c.destination);crack.start(t+.29);crack.onended=()=>crack.disconnect();
-}
 export function useMusic(volume:number){
  useEffect(()=>{if(!volume)return;let step=0;
  const melody=[72,0,76,79,0,76,74,0,69,72,0,76,74,0,71,0,67,71,74,0,77,74,0,71,72,0,76,74,72,0,0,0];

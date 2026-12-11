@@ -4,7 +4,7 @@ import {offlineProvider} from "../src/offline.ts";
 import {paths} from "../src/bailian.ts";
 const signal = new AbortController().signal;
 test("offline contracts: synthesis, unauthenticated download, exact bytes to ASR",async t=>{
- const m=await offlineProvider("prototype");t.after(m.close);
+ const m=await offlineProvider("assets/audio");t.after(m.close);
  const text="宫廷玉液酒，一百八一杯。";
  const url=await m.provider.synthesize(text,"粤语",signal);
  const bytes=await m.provider.download(url,signal);

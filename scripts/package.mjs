@@ -1,6 +1,6 @@
-import {cp,mkdir,rename,writeFile,access} from "node:fs/promises";
+import {cp,mkdir,rename,writeFile,access,rm} from "node:fs/promises";
 import {existsSync} from "node:fs";
-import {join} from "node:path";
+import {join,resolve,dirname} from "node:path";
 const dir="release/LostInTranscription";
 await access("node_modules/electron/dist/electron.exe");
 await mkdir(dir,{recursive:true});
@@ -8,6 +8,9 @@ await cp("node_modules/electron/dist",dir,{recursive:true});
 await rename(join(dir,"electron.exe"),join(dir,"LostInTranscription.exe"));
 const app=join(dir,"resources/app");
 await mkdir(app,{recursive:true});
+const packagedDist=resolve(app,"dist");
+if(dirname(packagedDist)!==resolve(app))throw Error("Invalid package directory");
+await rm(packagedDist,{recursive:true,force:true});
 await cp("dist",join(app,"dist"),{recursive:true});
 await writeFile(join(app,"package.json"),JSON.stringify({name:"lost-in-transcription",version:"0.1.0",main:"dist/main.cjs"}));
 if(existsSync(".env.example"))await cp(".env.example",join(dir,".env.example"));

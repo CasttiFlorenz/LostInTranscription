@@ -1,0 +1,6 @@
+{
+  "m5_source": {"repo_url": "https://github.com/ASLP-lab/M5-TTS.git", "revision": "7b82cece14214243c444ae857260b60f41c169b7"},
+  "m5_custom": {"repo_id": "ASLP-lab/M5-TTS-50M-CustomVoice", "revision": "e871c4f80156efcd698fc22d4e6f55cd3e6c00d9"},
+  "m5_codec": {"repo_id": "ASLP-lab/M5-TTS-Audio-Tokenizer", "revision": "1466860350eac199280b6eaa8e90e55dc5cf051e"},
+  "qwen_asr": {"repo_id": "Qwen/Qwen3-ASR-0.6B", "revision": "5eb144179a02acc5e5ba31e748d22b0cf3e303b0"}
+}

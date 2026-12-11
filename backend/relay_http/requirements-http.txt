@@ -1,0 +1,5 @@
+# Only the HTTP layer. Keep model requirements in their own existing Conda environments.
+fastapi==0.141.1
+uvicorn==0.52.1
+# httpx is used by the game-backend example and CPU contract tests.
+httpx==0.28.1

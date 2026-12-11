@@ -7,3 +7,15 @@ dist/
 release/
 
 verification/
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/models/
+backend/outputs/
+backend/records/
+backend/third_party/
+local-integration-smoke/
+.tools/
+dev-docs/
+Play.cmd
+*.log

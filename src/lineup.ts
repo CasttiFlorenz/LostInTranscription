@@ -2,21 +2,23 @@ export const dialects = ["普通话", "粤语", "川渝话","上海话","重庆�
 export type Dialect = typeof dialects[number];
 export type Seat = { index: number; dialect: Dialect; role: "generate" | "recognize"; human: boolean };
 
-export function lineup(pool: Dialect[], length: number, mixed: boolean, seed: number, shuffled=false): Seat[] {
+export type HumanPosition="random"|"first"|"listen"|"later";
+export function lineup(pool: Dialect[], length: number, mixed: boolean, seed: number, shuffled=false, position:HumanPosition="random"): Seat[] {
   const allowed = [...new Set(pool)];
-  if (![4, 6, 8].includes(length) || allowed.length < 2 || allowed.some(d => !dialects.includes(d))) {
-    throw new Error("请选择至少两种语言和有效的棒数");
+  if (![4, 6, 8].includes(length) || !allowed.length || allowed.some(d => !dialects.includes(d)) ||
+      !["random","first","listen","later"].includes(position)) {
+    throw new Error("请选择至少一种语言和有效的接棒方式、棒数");
   }
   function random(n: number) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return Math.floor(seed / 4294967296 * n);
   }
-  const human = mixed ? random(length) : -1;
+  const human = !mixed ? -1 : position==="first"?0:position==="listen"?1:position==="later"?2+random(length-2):random(length);
   const seats: Seat[] = [];
   let bag: Dialect[] = [];
   while (seats.length < length) {
     if (!bag.length) bag = [...allowed];
-    const choices = bag.filter(d => d !== seats.at(-2)?.dialect);
+    const choices = allowed.length===1?bag:bag.filter(d => d !== seats.at(-2)?.dialect);
     const dialect = choices[random(choices.length)];
     bag.splice(bag.indexOf(dialect), 1);
     for (const role of ["generate", "recognize"] as const) {

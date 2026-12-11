@@ -14,8 +14,8 @@ test("judge accepts dialect equivalents and attributes propagated error once",()
  assert.deepEqual(results.map(r=>r.facts.filter(f=>f.firstChange).length),[0,1,0]);
 });
 test("host commits exact audio, handles every seat and archives offline",async t=>{
- const root=await mkdtemp(join(tmpdir(),"lit-games-")), m=await offlineProvider("prototype");t.after(m.close);
- const audio=await readFile("prototype/ten.wav");const roles=new Set();
+ const root=await mkdtemp(join(tmpdir(),"lit-games-")), m=await offlineProvider("assets/audio");t.after(m.close);
+ const audio=await readFile("assets/audio/ten.wav");const roles=new Set();
  for(const count of [4,6,8])for(const mixed of [false,true])for(const seed of [1,1000,2000]){
   const h=new Host(root,m.provider,{length:count,mixed,seed,mode:"demo",promptIndex:0,pool:["粤语","普通话","川渝话"]});
   while(h.status!=="finished"){
@@ -35,7 +35,7 @@ test("host commits exact audio, handles every seat and archives offline",async t
  assert.deepEqual(roles,new Set(["generate","recognize"]));
 });
 test("failed downloads resume without any text model call, pause and cancellation discard late results",async t=>{
- const root=await mkdtemp(join(tmpdir(),"lit-retry-")), m=await offlineProvider("prototype");t.after(m.close);
+ const root=await mkdtemp(join(tmpdir(),"lit-retry-")), m=await offlineProvider("assets/audio");t.after(m.close);
  const h=new Host(root,m.provider,{length:4,mixed:false,seed:1,mode:"demo",promptIndex:0,pool:["粤语","普通话"]});
  Object.assign(m.fault,{path:"/four.wav",status:410});
  await h.advance(h.address);assert.equal(h.status,"error");
