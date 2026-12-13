@@ -34,6 +34,13 @@ async function launch(){
   async function click(label){const expr="Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()==="+JSON.stringify(label)+")";await until("!!("+expr+")");await evaluate("("+expr+").click()")}
   await until("!!document.querySelector('#home button')");
   async function capture(name){
+    const offset=await evaluate(`(()=>{
+      const el=document.querySelector('#turn .hold-talk, #turn .tuner, #replay .replay-track, #lobby .history-nav, #settings .page-title, #config .page-title, #library .page-title');
+      if(!el) return 0;
+      const r=el.getBoundingClientRect();
+      return (r.left+r.right-innerWidth)/2;
+    })()`);
+    assert.ok(Math.abs(offset)<1,name+" center offset: "+offset);
     const result=await command("Page.captureScreenshot",{format:"png",optimizeForSpeed:true});
     await mkdir("dev-docs/verification/screens",{recursive:true});
     await writeFile("dev-docs/verification/screens/"+name+".png",Buffer.from(result.data,"base64"));
@@ -55,8 +62,10 @@ async function assertRailCentered(ui,context){
    }
    const ring=handoff.firstElementChild.getBoundingClientRect();
    const node=current.querySelector('b').getBoundingClientRect();
-   return {x:(ring.left+ring.right-node.left-node.right)/2,y:(ring.top+ring.bottom-node.top-node.bottom)/2};
+   const label=current.querySelector('em').getBoundingClientRect();
+   return {label:(label.left+label.right-node.left-node.right)/2,x:(ring.left+ring.right-node.left-node.right)/2,y:(ring.top+ring.bottom-node.top-node.bottom)/2};
  })()`);
+ assert.ok(Math.abs(delta.label)<0.5,context+" role label is off center");
  assert.ok(Math.abs(delta.x)<0.25 && Math.abs(delta.y)<0.25,
    `${context}: ring center offset (${delta.x}, ${delta.y}) CSS pixels`);
 }
@@ -83,9 +92,30 @@ async function checkRailPointerStates(ui){
 let ui=await launch();
 try{
  await sleep(600);await ui.capture("home");
- await ui.click("历史");await ui.until("!!document.querySelector('#library')");await ui.click("返回");await ui.until("!!document.querySelector('#home')");
+ assert.deepEqual(await ui.evaluate("Array.from(document.querySelectorAll('#home nav button'),b=>b.textContent.trim())"),["开始游戏","AI配置","设置","退出游戏"]);
+ await ui.click("开始游戏");await ui.click("历史");await ui.until("!!document.querySelector('#library')");await sleep(300);await ui.capture("library");
+ await ui.click("返回");await ui.until("!!document.querySelector('#lobby')");await ui.click("返回");await ui.until("!!document.querySelector('#home')");
  await ui.click("设置");await sleep(300);await ui.capture("sound");await ui.click("返回");await ui.until("!!document.querySelector('#home')");
- await ui.click("AI 玩家配置");await ui.until("!!document.querySelector('.routing')");await ui.evaluate("document.querySelector('.routing').open=true");await ui.click("使用 3.1 Flash 方言预设");await ui.capture("backend");await ui.click("保存配置");await ui.until("!!document.querySelector('#home')");assert.equal(await ui.evaluate("window.game.settings().then(v=>v.settings.cloud.BAILIAN_VOICE_YUE)"),"longanhuan_v3.1");
+ await ui.click("AI配置");await ui.until("!!document.querySelector('.routing')");await ui.evaluate("document.querySelector('.routing').open=true");await ui.evaluate("document.querySelector('.routing').open=false");
+ const switchMode=async mode=>{await ui.evaluate(`(()=>{const s=document.querySelector('.console select');s.value='${mode}';s.dispatchEvent(new Event('change',{bubbles:true}))})()`);await ui.until(`document.querySelector('.console select').value==='${mode}'`)};
+ const selected="Array.from(document.querySelectorAll('.console input:checked'),el=>el.parentElement.textContent).join(',')";
+ await sleep(300);await ui.capture("cloud");
+ const cloud=await ui.evaluate(selected);
+ await ui.evaluate("document.querySelector('input[type=password]').value='draft-only'");
+ await switchMode("local");await ui.until("!!document.querySelector('.channels')");await sleep(320);await ui.capture("demo-models");
+ await ui.evaluate("document.querySelector('.console input[type=checkbox]').click()");
+ const local=await ui.evaluate(selected);
+ await switchMode("cloud");assert.equal(await ui.evaluate(selected),cloud);
+ assert.equal(await ui.evaluate("document.querySelector('input[type=password]').value"),"draft-only");
+ await ui.evaluate("document.querySelector('input[type=password]').value=''");
+ await switchMode("local");assert.equal(await ui.evaluate(selected),local);
+ await switchMode("cloud");await ui.evaluate("document.querySelector('.routing').open=true");
+ await ui.click("使用 3.1 Flash 方言预设");await ui.capture("backend");await ui.click("保存配置");await ui.until("!!document.querySelector('#home')");assert.equal(await ui.evaluate("window.game.settings().then(v=>v.settings.cloud.BAILIAN_VOICE_YUE)"),"longanhuan_v3.1");
+ await ui.command("Page.reload",{});await ui.until("!!document.querySelector('#home')");
+ await ui.click("AI配置");await ui.until("!!document.querySelector('.routing')");
+ await switchMode("local");assert.equal(await ui.evaluate(selected),local);
+ await ui.click("返回");await ui.until("!!document.querySelector('#home')");
+ assert.equal(await ui.evaluate("window.game.settings().then(v=>v.settings.backend)"),"cloud");
  await ui.click("设置");assert.equal(await ui.evaluate("document.body.innerText.includes('大字模式')"),false);await ui.click("保存设置");
  await ui.click("开始游戏");await sleep(310);await ui.capture("lobby");await ui.evaluate("document.querySelector('input[type=radio]').click()");
  await ui.click("开始");await ui.until("!!document.querySelector('#turn button')");await sleep(400);await ui.capture("human");await ui.evaluate("document.querySelector('.hold-talk').dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true}))");await ui.until("document.querySelector('.hold-talk')?.getAttribute('aria-label')==='松开结束'");await sleep(1200);await ui.evaluate("document.querySelector('.hold-talk').dispatchEvent(new KeyboardEvent('keyup',{key:' ',bubbles:true}))");await ui.until("!!document.querySelector('audio')");await ui.click("提交录音");
@@ -97,7 +127,7 @@ try{
  assert.equal(await ui.evaluate("window.acceptanceWaiting===document.querySelector('.signal-stage')"),true);
  await ui.until("!!document.querySelector('#replay')");
  await ui.until("document.querySelector('audio')?.readyState>=1");
- await sleep(550);await ui.capture("replay");
+ await ui.until("document.querySelectorAll('.replay-track .wave:not(.played) i').length===88");await sleep(550);await ui.capture("replay");
  assert.ok(await ui.evaluate("document.querySelector('.page-title').getBoundingClientRect().bottom < document.querySelector('.comparison').getBoundingClientRect().top"),"replay title overlaps original text");
  assert.ok(await ui.evaluate("Math.abs(document.querySelector('.topline').getBoundingClientRect().top-document.querySelector('.gear').getBoundingClientRect().top)<12"),"HUD alignment");
  await checkReplayRail(ui,4);await checkRailPointerStates(ui);
@@ -164,13 +194,15 @@ try{
  await ui.until("!!document.querySelector('audio')");await ui.click("提交录音");await ui.until("!!document.querySelector('#replay')");
  await ui.evaluate("document.querySelector('.feedback-choice.flower').click()");
  await ui.until("document.querySelector('.feedback-choice.flower').getAttribute('aria-pressed')==='true'");
+ await ui.until("!!document.querySelector('.reaction[data-impact=flower]')");await sleep(180);await ui.capture("flower-effect");
  await ui.evaluate("document.querySelectorAll('.node')[1].click()");
  await ui.until("document.querySelector('.rail li[aria-current=step]')===document.querySelectorAll('.rail li')[1] && !document.querySelector('.feedback-choice.egg').disabled");
  await ui.evaluate("document.querySelector('.feedback-choice.egg').click()");
  await ui.until("document.querySelector('.feedback-choice.egg').getAttribute('aria-pressed')==='true'");
+ await ui.until("!!document.querySelector('.reaction[data-impact=egg]')");await sleep(180);await ui.capture("egg-effect");
  await ui.evaluate("document.querySelector('.transcript-switch').click()");
  assert.equal(await ui.evaluate("document.querySelector('.transcript-switch').getAttribute('aria-pressed')"),"true");
- await ui.capture("feedback");
+ await ui.until("!document.querySelector('.reaction')");await ui.capture("feedback");
  const custom=await ui.evaluate("window.game.list().then(rows=>rows.find(r=>r.title==='明天下午三点在图书馆见。'))");
  assert.equal(custom.flowers,1);assert.equal(custom.eggs,1);
  await ui.command("Page.reload",{});await ui.until("!!document.querySelector('#home')");
