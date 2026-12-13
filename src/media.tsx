@@ -1,15 +1,32 @@
 import {useEffect,useRef,useState} from "react";
-export function Player({src,volume=80}:{src:string;volume?:number}){
+export function Player({src,volume=80,samples}:{src:string;volume?:number;samples?:Uint8Array}){
   const ref=useRef<HTMLAudioElement>(null),[time,setTime]=useState(0),[duration,setDuration]=useState(0),[playing,setPlaying]=useState(false),[error,setError]=useState("");
   useEffect(()=>{setTime(0);setDuration(0);setPlaying(false);setError("")},[src]);
   useEffect(()=>{if(ref.current)ref.current.volume=volume/100},[volume,src]);
+  const [peaks,setPeaks]=useState<number[]>([]);
+  useEffect(()=>{
+    if(!samples)return;
+    let active=true;
+    const decoder=new OfflineAudioContext(1,1,16000);
+    decoder.decodeAudioData(new Uint8Array(samples).buffer).then(buffer=>{
+      if(!active)return;
+      const data=buffer.getChannelData(0),bars=Array<number>(88).fill(0);
+      for(let i=0;i<data.length;i++){
+        const bin=Math.floor(i*bars.length/data.length);
+        bars[bin]=Math.max(bars[bin],Math.abs(data[i]));
+      }
+      const max=Math.max(.001,...bars);
+      setPeaks(bars.map(v=>Math.max(6,Math.sqrt(v/max)*100)));
+    }).catch(()=>{if(active)setPeaks([])});
+    return()=>{active=false};
+  },[samples]);
   const seekBar=useRef<HTMLInputElement>(null);
   function syncPosition(){
     const a=ref.current,bar=seekBar.current;
     if(!a||!bar)return;
     const position=Number.isFinite(a.currentTime)?a.currentTime:0;
     bar.value=String(position);
-    bar.style.setProperty("--played",((a.duration>0?position/a.duration:0)*100)+"%");
+    bar.parentElement!.style.setProperty("--played",((a.duration>0?position/a.duration:0)*100)+"%");
   }
   useEffect(()=>{
     syncPosition();
@@ -21,9 +38,12 @@ export function Player({src,volume=80}:{src:string;volume?:number}){
   },[playing,src,duration]);
   const clock=(n:number)=>Math.floor(n/60)+":"+String(Math.floor(n%60)).padStart(2,"0");
   return <div className="transport" data-playing={playing}><div className="play-lights" aria-hidden="true">{[0,1,2,3,4,5,6].map(i=><i key={i} style={{animationDelay:-(i%4)*.16+"s"}}/>)}</div><audio key={src} ref={ref} src={src} preload="metadata" onLoadedMetadata={e=>setDuration(e.currentTarget.duration)} onTimeUpdate={e=>setTime(Math.floor(e.currentTarget.currentTime))} onSeeked={syncPosition} onEnded={()=>setPlaying(false)} onPlay={()=>setPlaying(true)} onPause={()=>setPlaying(false)} onError={()=>setError("音频无法读取")}/>
-    <button className="toggle" aria-label={playing?"暂停":"播放"} onClick={()=>{const a=ref.current!;if(playing)a.pause();else a.play().catch(()=>setError("播放失败"))}}>{playing?"Ⅱ":"▶"}</button>
-    <button className="rewind" aria-label="重置到开头" onClick={()=>{const a=ref.current!;a.pause();a.currentTime=0}}>↺</button>
-    <input ref={seekBar} aria-label="播放进度" type="range" min="0" max={duration||1} step="0.01" defaultValue="0" onChange={e=>{ref.current!.currentTime=Number(e.target.value);syncPosition()}}/>
+    <button className="toggle" aria-label={playing?"暂停":"播放"} onClick={()=>{const a=ref.current!;if(playing)a.pause();else a.play().catch(()=>setError("播放失败"))}}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d={playing?"M5 4h5v16H5zM14 4h5v16h-5z":"M6 3L21 12 6 21Z"}/></svg></button>
+    <button className="rewind" aria-label="重置到开头" onClick={()=>{const a=ref.current!;a.pause();a.currentTime=0}}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 4h3v16H4zM20 4 8 12l12 8Z"/></svg></button>
+    <div className="scrub">
+     {peaks.length>0&&["wave","wave played"].map(name=><div key={name} aria-hidden="true" className={name}>{peaks.map((height,i)=><i key={i} style={{height:height+"%"}}/>)}</div>)}
+     <input ref={seekBar} aria-label="播放进度" type="range" min="0" max={duration||1} step="0.01" defaultValue="0" onChange={e=>{ref.current!.currentTime=Number(e.target.value);syncPosition()}}/>
+    </div>
     <output>{error||clock(time)+" / "+clock(duration)}</output></div>
 }
 

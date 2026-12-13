@@ -1,3 +1,4 @@
+import {inspect,ensure} from "./services";
 import { app, BrowserWindow, ipcMain, session } from "electron";
 import { join, dirname } from "node:path";
 import { readFile, writeFile, mkdir, rename, rm, realpath } from "node:fs/promises";
@@ -35,7 +36,7 @@ async function loadConfig(){
   env={...process.env,...file};
 }
 const page=pathToFileURL(join(__dirname,"index.html")).href;
-const defaults={volume:80,music:24,effects:60,subtitles:true,pool:[...dialects],backend:"cloud",cloud:{} as Partial<BackendOptions>};
+const defaults={presetVersion:0,volume:80,music:24,effects:60,subtitles:true,pools:{} as Record<string,string[]>,pool:[...dialects],backend:"cloud",cloud:{} as Partial<BackendOptions>};
 let settings={...defaults};
 const store=()=>join(app.getPath("userData"),"games");
 function provider(){
@@ -63,6 +64,10 @@ function provider(){
 }
 function register(){
   const methods:Record<string,(arg:any)=>unknown>={
+    localStatus:async start=>{
+      if(demo)return ["演示模式","演示模式"];
+      await loadConfig();return start===true?ensure(env):inspect(env)
+    },
     settings:()=>({settings:{...settings,cloud:backendOptions(env,settings.cloud)},demo,configured:!!(env.DASHSCOPE_API_KEY)}),
     saveSettings:async arg=>{
       const next={...settings,...arg};delete next.key;
@@ -82,13 +87,23 @@ function register(){
         const temp=configPath+"."+randomUUID()+".tmp";
         await writeFile(temp,nextFile,{mode:0o600});await rename(temp,configPath);await loadConfig();
       }
-      settings={cloud,music:Math.min(100,Math.max(0,Number(next.music))),volume:Math.min(100,Math.max(0,Number(next.volume))),effects:Math.min(100,Math.max(0,Number(next.effects))),
+      const pools:Record<string,string[]>={};
+      for(const k of ["local","cloud"]){
+        const saved=next.pools?.[k];
+        if(Array.isArray(saved))pools[k]=[...new Set<string>(saved.filter(d=>(k==="local"?localDialects:dialects).includes(d)))];
+      }
+      pools[next.backend]=next.pool;
+      const updated={presetVersion:1,cloud,pools,music:Math.min(100,Math.max(0,Number(next.music))),volume:Math.min(100,Math.max(0,Number(next.volume))),effects:Math.min(100,Math.max(0,Number(next.effects))),
         subtitles:!!next.subtitles,pool:next.pool,backend:next.backend};
       const target=join(app.getPath("userData"),"settings.json"),temp=target+randomUUID();
-      await writeFile(temp,JSON.stringify(settings));await rename(temp,target);return settings;
+      await writeFile(temp,JSON.stringify(updated));await rename(temp,target);settings=updated;return settings;
     },
     start:async(arg:Pick<Options,"mixed"|"length"|"seed"|"shuffled"|"humanPosition"|"promptText">)=>{
       if(!demo)await loadConfig();
+      if(!demo&&settings.backend==="local"){
+        const states=await ensure(env);
+        if(states.some(v=>v!=="已连接"))throw Error("朗读："+states[0]+"，听写："+states[1]+"。请在 AI 玩家配置中检查服务。");
+      }
       const service=provider();
       const next=new Host(store(),service,{pool:settings.pool,length:arg.length,mixed:arg.mixed,shuffled:arg.shuffled===true,seed:lab?arg.seed??1:randomInt(0x7fffffff),
         humanPosition:arg.humanPosition,promptText:arg.promptText,
@@ -126,17 +141,17 @@ app.whenReady().then(async()=>{
   settings.pool=settings.pool.filter(d=>dialects.includes(d));
   if(!settings.pool.length)settings.pool=[...dialects];
   // Upgrade saved factory presets once, preserving custom models and voices.
-  if(settings.cloud.BAILIAN_TTS_MODEL==="qwen-audio-3.0-tts-plus"){
+  if(!settings.presetVersion&&settings.cloud.BAILIAN_TTS_MODEL==="qwen-audio-3.0-tts-plus"){
     settings.cloud.BAILIAN_TTS_MODEL="qwen-audio-3.1-tts-flash";
     if(settings.cloud.BAILIAN_VOICE_ZH==="longanhuan_v3.6")settings.cloud.BAILIAN_VOICE_ZH="longanhuan_v3.1";
     settings.cloud.BAILIAN_VOICE_YUE||="longanhuan_v3.1";settings.cloud.BAILIAN_VOICE_CHUAN||="longanhuan_v3.1";
   }
-  if(settings.cloud.BAILIAN_ASR_MODEL==="qwen-audio-3.0-asr-flash")settings.cloud.BAILIAN_ASR_MODEL="qwen-audio-3.1-asr-flash";
+  if(!settings.presetVersion&&settings.cloud.BAILIAN_ASR_MODEL==="qwen-audio-3.0-asr-flash")settings.cloud.BAILIAN_ASR_MODEL="qwen-audio-3.1-asr-flash";
   if(demo)mock=await offlineProvider(join(__dirname,"samples"));
   else await loadConfig();
   register();
   win=new BrowserWindow({width:1280,height:830,minWidth:770,minHeight:590,show:!acceptance,autoHideMenuBar:true,
-    webPreferences:{preload:join(__dirname,"preload.cjs"),contextIsolation:true,nodeIntegration:false,sandbox:true}});
+    webPreferences:{backgroundThrottling:!lab,preload:join(__dirname,"preload.cjs"),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   win.webContents.setWindowOpenHandler(()=>({action:"deny"}));
   win.webContents.on("will-navigate",(e,url)=>{if(url!==page)e.preventDefault()});
   session.defaultSession.setPermissionRequestHandler((wc,permission,cb,details)=>cb(wc===win.webContents&&permission==="media"&&
