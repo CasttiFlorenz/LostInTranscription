@@ -29,21 +29,32 @@ function AudioFile({id,file,volume}:{id:string;file:string;volume:number}){
    <i/><i/><span/>
  </div>;
 }
-function Soundscape(){
- return <div className="soundscape" aria-hidden="true"><div className="disc-grooves"/><svg viewBox="0 0 1200 220" preserveAspectRatio="none">
- {Array.from({length:7},(_,i)=><path key={i} d={`M-40 ${84+i*8} C180 ${-12+i*12} 315 ${230-i*9} 510 ${105+i*5} S840 ${-45+i*14} 1240 ${126+i*7}`}/>)}</svg>
- {[0,1,2,3,4].map(i=><i key={i} style={{left:[7,22,51,78,91][i]+"%",top:[27,74,14,65,36][i]+"%",animationDelay:i*-.8+"s"}}/>)}</div>
+const icons={
+ play:"M7 4L20 12 7 20Z",
+ sliders:"M3 6h5m4 0h9M3 18h10m4 0h4M8 3h4v6H8zM13 15h4v6h-4z",
+ radio:"M3 10q0-2 2-2h14q2 0 2 2v9q0 2-2 2H5q-2 0-2-2zM5 8l13-6M15 12h3m-3 4h3M11 14.5a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+ history:"M3 5v5h5M3 10a9 9 0 1 1 2 8M12 7v5l3 2",
+ mic:"M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 10a7 7 0 0 0 14 0M12 17v5M9 22h6",
+ listen:"M3 14v-2a9 9 0 0 1 18 0v2M3 14h4v7H5q-2 0-2-2zM21 14h-4v7h2q2 0 2-2z"
+};
+function Icon({name}:{name:keyof typeof icons}){
+ return <svg className="glyph" viewBox="0 0 24 24" aria-hidden="true" fill={name==="play"?"currentColor":"none"} stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={icons[name]}/></svg>
 }
-function Tape({label}:{label:string}){
- return <div className="tape" aria-hidden="true"><div className="label"><i>{label}</i><div className="spools"><b/><span/><b/></div></div><div className="base"/></div>
+function Studio(){
+ return <div className="studio" aria-hidden="true">{Array.from({length:32},(_,i)=><i key={i} style={{left:50+(i*37+3)%49+"%",top:(i*17+5)%49+"%",animationDelay:-i*.74+"s"}}/>)}</div>
+}
+function Timer(){
+ const [elapsed,tick]=useState(0);
+ useEffect(()=>{const start=performance.now();const id=setInterval(()=>tick(Math.floor((performance.now()-start)/1000)),1000);return()=>clearInterval(id)},[]);
+ return <span className="timer" aria-live="off">{elapsed<12?"信号传送中":"仍在处理中，请稍候"} · {elapsed} 秒</span>
 }
 function Waiting({recognizing,step}:{recognizing:boolean;step:number}){
  return <div className="signal-stage" data-receiving={recognizing} role="status">
-   <div className="signal-rings" aria-hidden="true"/>
+   <div className="monitor" aria-hidden="true"><Icon name={recognizing?"listen":"mic"}/></div>
    <div className="equalizer" aria-hidden="true">{Array.from({length:23},(_,i)=>
      <i key={i} style={{animationDelay:(i%7)*-.17+"s",height:12+36*Math.abs(Math.sin(i*.58))+"px"}}/>
    )}<span key={step} className="relay-glint" aria-hidden="true"/><span aria-hidden="true" className={recognizing?"scan-carriage":"transmit-pulse"}/></div>
-   <h2 className="waiting">waiting</h2>
+   <h2 className="waiting">{recognizing?"正在识别语音":"正在合成语音"}</h2><Timer key={step}/>
  </div>
 }
 function Rail({count,at,log,select}:{count:number;at:number;log?:Archive;select?:(i:number)=>void}){
@@ -65,7 +76,13 @@ function FeedbackButtons({value,onChange}:{value?:Feedback;onChange:(v?:Feedback
  <span><strong>{kind==="flower"?"献花":"扔鸡蛋"}</strong><small>{kind==="flower"?"这棒很棒":"这棒听岔了"}</small></span></button>)}
  </div></div>
 }
+function Choice({title,labels,second,change}:{title:string;labels:[string,string];second:boolean;change:(value:boolean)=>void}){
+ return <div className="field">{title}<div className="choice" role="group" aria-label={title}>
+  {labels.map((name,i)=><button key={name} aria-pressed={second===Boolean(i)} onClick={()=>change(Boolean(i))}>{name}</button>)}
+ </div></div>
+}
 function App(){
+ const historyFrom=useRef("lobby");
  const [screen,page]=useState("home"),[prefs,configure]=useState<Settings|null>(null),[demo,setDemo]=useState(false),[configured,setConfigured]=useState(false);
  const [error,report]=useState(""),[length,count]=useState(6),[mixed,mode]=useState(true),[menu,overlay]=useState(false),[sub,subpage]=useState(false);
  const [view,update]=useState<View|null>(null),[archive,replay]=useState<Archive|null>(null),[at,select]=useState(0),[records,listing]=useState<RecordInfo[]>([]),[draft,write]=useState("");
@@ -102,23 +119,40 @@ function App(){
  async function resume(){if(screen==="turn")update(await api.resume());overlay(false);subpage(false)}
  async function home(s:string){invalidate();await api.cancel();update(null);replay(null);overlay(false);subpage(false);go(s)}
  async function save(){if(!prefs)return;try{const key=keyInput.current?.value.trim();configure(await api.saveSettings({...prefs,pool:prefs.pool.filter(d=>availableDialects.includes(d)),key}));if(key){setConfigured(true);if(keyInput.current)keyInput.current.value=""}if(sub){subpage(false);report("")}else go("home")}catch(e){fail(e)}}
- async function library(){try{listing(await api.list());go("library")}catch(e){fail(e)}}
+ async function library(){try{listing(await api.list());historyFrom.current=screen;go("library")}catch(e){fail(e)}}
  if(!prefs)return <main>{error||"载入中"}</main>;
  const availableDialects=prefs.backend==="local"?localDialects:prefs.cloud.BAILIAN_TTS_MODEL==="qwen-audio-3.1-tts-flash"?dialects:dialects.slice(0,3);
  const change=(p:Partial<Settings>)=>configure({...prefs,...p});
  const heading=(s:string)=><div className="page-title"><h2>{s}</h2></div>;
- const settings=<>{(["volume","effects","music"] as const).map((k,i)=><label key={k} className="field">{["语音播放音量","按钮点击音量","背景音乐音量"][i]} <input type="range" min="0" max="100" value={prefs[k]} onChange={e=>change({[k]:+e.target.value})}/>{prefs[k]}</label>)}<label className="field">回放显示识别字幕<input type="checkbox" checked={prefs.subtitles} onChange={e=>change({subtitles:e.target.checked})}/></label><button onClick={save}>保存设置</button></>;
- const settingsPage=<div className="grid"><div className="side">{heading("游戏设置")}<Tape label="Sound check"/></div><div className="paper">{settings}</div></div>;
+ async function discard(){
+  try{
+   configure((await api.settings()).settings);
+   if(sub){subpage(false);report("")}else go("home")
+  }catch(e){fail(e)}
+ }
+ const actions=(label:string)=><div className="actions"><button onClick={discard}>返回</button><button className="primary" onClick={save}>{label}</button></div>;
+ const settings=<>{(["volume","effects","music"] as const).map((k,i)=><label key={k} className="field">{["语音播放音量","按钮点击音量","背景音乐音量"][i]} <input type="range" min="0" max="100" value={prefs[k]} onChange={e=>change({[k]:+e.target.value})}/>{prefs[k]}</label>)}<label className="field">回放显示识别字幕<input type="checkbox" checked={prefs.subtitles} onChange={e=>change({subtitles:e.target.checked})}/></label>{actions("保存设置")}</>;
+ const settingsPage=<div className="grid"><div className="side">{heading("游戏设置")}</div><div className="paper">{settings}</div></div>;
  const move=archive?.moves[at];
  return <main onClick={e=>{if((e.target as HTMLElement).closest("button"))buttonSound(prefs.effects)}}>
- {!sub&&(screen==="turn"||screen==="replay")&&<button className="gear" aria-label="游戏菜单" onClick={toggleMenu}>⚙</button>}
- {["home","lobby","turn","replay"].includes(screen)&&!sub&&<Soundscape/>}<section hidden={sub} key={screen} id={screen} className={"active "+(["home","settings","config"].includes(screen)?"":"stage")}>
- {screen==="home"&&<div className="grid"><div className="side"><h1>Lost in<br/>Transcription</h1><p className="intro">A Dialect Telephone Game</p><Tape label="Side A Relay"/></div><div className="paper stack"><button className="primary" onClick={()=>go("lobby")}>开始游戏</button><button onClick={()=>go("settings")}>设置</button><button onClick={()=>go("config")}>AI 玩家配置</button></div></div>}
+ {!sub&&(screen==="turn"||screen==="replay")&&<button className="gear" aria-label="游戏菜单" onClick={toggleMenu}><span aria-hidden="true">Ⅱ</span></button>}
+ <Studio/><section hidden={sub} key={screen} id={screen} className={"active "+(["home","settings","config"].includes(screen)?"":"stage")}>
+ {screen==="home"&&<div className="title-menu">
+   <h1>Lost in Transcription</h1>
+   <nav aria-label="主菜单">
+    <button className="primary" onClick={()=>go("lobby")}><Icon name="play"/>开始游戏</button>
+    <button onClick={()=>go("config")}><Icon name="radio"/>AI 玩家配置</button>
+    <button onClick={library}><Icon name="history"/>历史</button>
+    <button onClick={()=>go("settings")}><Icon name="sliders"/>设置</button>
+   </nav>
+   <div className="station"><i/>{demo?"离线演示":prefs.backend==="local"?"本地模型":"百炼 API"}</div>
+ </div>}
  {screen==="settings"&&settingsPage}
- {screen==="config"&&<div className="grid"><div className="side">{heading("AI 玩家配置")}<Tape label="Voice cast"/></div><div className="paper console"><label>运行方式 <select value={prefs.backend} onChange={e=>change({backend:e.target.value,pool:e.target.value==="local"?[...localDialects]:prefs.pool})}><option value="cloud">百炼 API</option><option value="local">本地小模型</option></select></label>{prefs.backend==="local"?<p>本地语音：M5-TTS CustomVoice + Qwen3-ASR 0.6B。支持普通话、粤语和川渝话。请先启动 WSL 两个语音服务；每次推理需要等待模型加载。</p>:<label>百炼 API Key{configured&&!replaceKey&&!demo?<span className="saved-key"><span aria-label="当前密钥">••••••••</span><button type="button" onClick={()=>setReplaceKey(true)}>更换</button></span>:<input ref={keyInput} type="password" disabled={demo} autoComplete="off" placeholder={demo?"离线演示":configured?"已配置，留空保留":"输入或粘贴密钥"}/>}</label>}{prefs.backend==="cloud"&&<details className="routing"><summary>模型、音色与接入地址</summary><button type="button" onClick={()=>change({cloud:{...prefs.cloud,BAILIAN_TTS_MODEL:"qwen-audio-3.1-tts-flash",BAILIAN_VOICE_ZH:"longanhuan_v3.1",BAILIAN_VOICE_YUE:"longanhuan_v3.1",BAILIAN_VOICE_CHUAN:"longanhuan_v3.1"}})}>使用 3.1 Flash 方言预设</button><div className="routing-grid">{(Object.keys(backendFields) as (keyof BackendOptions)[]).map(k=><label key={k}>{backendFields[k]}<input value={prefs.cloud[k]} placeholder={k.includes("VOICE")?"填写兼容音色 ID":""} onChange={e=>change({cloud:{...prefs.cloud,[k]:e.target.value.trim()}})}/></label>)}</div></details>}<h3>参与语种</h3><p className="hint">只勾选普通话，即可进行普通话接力。</p><div className="row">{availableDialects.map(d=><label key={d}><input type="checkbox" checked={prefs.pool.includes(d)} onChange={e=>change({pool:e.target.checked?[...prefs.pool,d]:prefs.pool.filter(x=>x!==d)})}/>{d}</label>)}</div><p><button className="primary" onClick={save}>保存配置</button></p></div></div>}
- {screen==="lobby"&&<>{heading("开局准备")}<label className="field">游戏模式<select value={String(mixed)} onChange={e=>mode(e.target.value==="true")}><option value="true">人机混合</option><option value="false">全 AI</option></select></label><label className="field">识别语言<select value={shuffled?"shuffle":"match"} onChange={e=>setShuffled(e.target.value==="shuffle")}><option value="match">同语种</option><option value="shuffle">打乱</option></select></label>{mixed&&<><label className="field">题目来源<select aria-label="题目来源" value={topicMode} onChange={e=>setTopicMode(e.target.value)}><option value="system">系统随机抽题</option><option value="custom">我来出题并开棒</option></select></label>{topicMode==="custom"?<div className="topic-entry"><label>我的题目<textarea aria-label="我的题目" value={topic} onChange={e=>setTopic(e.target.value)} placeholder="写一句想让大家接力的话"/></label><p className="hint">{[...topic].length} / 120 字 · 你将完成第 1 棒朗读</p></div>:<label className="field">我的接棒位置<select aria-label="我的接棒位置" value={humanPosition} onChange={e=>setHumanPosition(e.target.value as HumanPosition)}><option value="random">随机接一棒</option><option value="first">第 1 棒 · 朗读</option><option value="listen">第 2 棒 · 听写</option><option value="later">后续随机接棒</option></select></label>}</>}<div className="field">接力棒数<div className="row counts" style={{"--choice":(length-4)/2} as React.CSSProperties}><i className="count-slider" aria-hidden="true"/>{[4,6,8].map(n=><label key={n}><input type="radio" name="relay-length" checked={n===length} onChange={()=>count(n)}/><span>{n}</span></label>)}</div></div><div className="history-nav"><button onClick={library}>历史</button><button className="primary" disabled={mixed&&topicMode==="custom"&&(!topic.trim()||[...topic].length>120)} onClick={start}>开始</button><button onClick={()=>go("home")}>返回</button></div></>}
- {screen==="library"&&<>{heading("历史")}<div className="archive-list">{records.length===0&&<p>尚无完成的对局</p>}{records.map(r=><div className="history-entry" key={r.id}><button onClick={async()=>{try{replay(await api.open(r.id));select(0);go("replay")}catch(e){fail(e)}}}><span className="history-title">{r.title}</span><span className="history-count">{r.length} 棒{((r.flowers??0)+(r.eggs??0)>0)&&<small className="feedback-summary">献花 {r.flowers??0} · 鸡蛋 {r.eggs??0}</small>}</span><time dateTime={r.date}>{new Date(r.date).toLocaleDateString()}</time></button><button onClick={()=>setDeleting(r.id)}>删除</button></div>)}</div><button onClick={()=>go("lobby")}>返回</button></>}
- {screen==="turn"&&view&&<><Rail count={view.length} at={view.address.step}/><p className="turn-language">{view.role==="recognize"?"待识别语音："+view.audioDialect:"本棒朗读："+view.dialect}</p>{view.human?<div className="human-turn" key={view.address.step}><h2>{view.role==="generate"?"朗读":"听写"}</h2>{view.role==="generate"?<><p>{view.source}</p>{prefs.backend==="local"&&<p>录音请控制在 0.2–40 秒。</p>}<Recorder disabled={menu||busy} volume={prefs.volume} submit={recording=>next({recording})}/></>:<>{view.recording&&<AudioFile id={view.address.game} file={view.recording} volume={prefs.volume}/>}<textarea aria-label="听写稿" value={draft} onChange={e=>write(e.target.value)}/><button disabled={!draft.trim()||busy} onClick={()=>next({transcript:draft})}>提交听写</button></>}</div>:view.status!=="error"&&<Waiting step={view.address.step} recognizing={view.role==="recognize"}/>}{view.error&&<p role="alert">{view.error} {!view.human&&<button onClick={()=>next()}>重试</button>}</p>}</>}
+ {screen==="config"&&<div className="grid"><div className="side">{heading("AI 玩家配置")}</div><div className="paper console"><label>运行方式 <select value={prefs.backend} onChange={e=>change({backend:e.target.value,pool:e.target.value==="local"?[...localDialects]:prefs.pool})}><option value="cloud">百炼 API</option><option value="local">本地小模型</option></select></label>{prefs.backend==="local"?<p>本地语音：M5-TTS CustomVoice + Qwen3-ASR 0.6B。支持普通话、粤语和川渝话。请先启动 WSL 两个语音服务；每次推理需要等待模型加载。</p>:<label>百炼 API Key{configured&&!replaceKey&&!demo?<span className="saved-key"><span aria-label="当前密钥">••••••••</span><button type="button" onClick={()=>setReplaceKey(true)}>更换</button></span>:<input ref={keyInput} type="password" disabled={demo} autoComplete="off" placeholder={demo?"离线演示":configured?"已配置，留空保留":"输入或粘贴密钥"}/>}</label>}{prefs.backend==="cloud"&&<details className="routing"><summary>模型、音色与接入地址</summary><button type="button" onClick={()=>change({cloud:{...prefs.cloud,BAILIAN_TTS_MODEL:"qwen-audio-3.1-tts-flash",BAILIAN_VOICE_ZH:"longanhuan_v3.1",BAILIAN_VOICE_YUE:"longanhuan_v3.1",BAILIAN_VOICE_CHUAN:"longanhuan_v3.1"}})}>使用 3.1 Flash 方言预设</button><div className="routing-grid">{(Object.keys(backendFields) as (keyof BackendOptions)[]).map(k=><label key={k}>{backendFields[k]}<input value={prefs.cloud[k]} placeholder={k.includes("VOICE")?"填写兼容音色 ID":""} onChange={e=>change({cloud:{...prefs.cloud,[k]:e.target.value.trim()}})}/></label>)}</div></details>}<h3>参与语种</h3><p className="hint">只勾选普通话，即可进行普通话接力。</p><div className="row">{availableDialects.map(d=><label key={d}><input type="checkbox" checked={prefs.pool.includes(d)} onChange={e=>change({pool:e.target.checked?[...prefs.pool,d]:prefs.pool.filter(x=>x!==d)})}/>{d}</label>)}</div>{actions("保存配置")}</div></div>}
+ {screen==="lobby"&&<>{heading("开局准备")}<Choice title="游戏模式" labels={["人机混合","全 AI"]} second={!mixed} change={v=>mode(!v)}/>
+ <Choice title="识别语言" labels={["同语种","打乱"]} second={shuffled} change={setShuffled}/>{mixed&&<><label className="field">题目来源<select aria-label="题目来源" value={topicMode} onChange={e=>setTopicMode(e.target.value)}><option value="system">系统随机抽题</option><option value="custom">我来出题并开棒</option></select></label>{topicMode==="custom"?<div className="topic-entry"><label>我的题目<textarea aria-label="我的题目" value={topic} onChange={e=>setTopic(e.target.value)} placeholder="写一句想让大家接力的话"/></label><p className="hint">{[...topic].length} / 120 字 · 你将完成第 1 棒朗读</p></div>:<label className="field">我的接棒位置<select aria-label="我的接棒位置" value={humanPosition} onChange={e=>setHumanPosition(e.target.value as HumanPosition)}><option value="random">随机接一棒</option><option value="first">第 1 棒 · 朗读</option><option value="listen">第 2 棒 · 听写</option><option value="later">后续随机接棒</option></select></label>}</>}<div className="field">接力棒数<div className="row counts" style={{"--choice":(length-4)/2} as React.CSSProperties}><i className="count-slider" aria-hidden="true"/>{[4,6,8].map(n=><label key={n}><input type="radio" name="relay-length" checked={n===length} onChange={()=>count(n)}/><span>{n}</span></label>)}</div></div><div className="history-nav"><button onClick={library}>历史</button><button className="primary" disabled={mixed&&topicMode==="custom"&&(!topic.trim()||[...topic].length>120)} onClick={start}>开始</button><button onClick={()=>go("home")}>返回</button></div></>}
+ {screen==="library"&&<>{heading("历史")}<div className="archive-list">{records.length===0&&<p>尚无完成的对局</p>}{records.map(r=><div className="history-entry" key={r.id}><button onClick={async()=>{try{replay(await api.open(r.id));select(0);go("replay")}catch(e){fail(e)}}}><span className="history-title">{r.title}</span><span className="history-count">{r.length} 棒{((r.flowers??0)+(r.eggs??0)>0)&&<small className="feedback-summary">献花 {r.flowers??0} · 鸡蛋 {r.eggs??0}</small>}</span><time dateTime={r.date}>{new Date(r.date).toLocaleDateString()}</time></button><button onClick={()=>setDeleting(r.id)}>删除</button></div>)}</div><button onClick={()=>go(historyFrom.current)}>返回</button></>}
+ {screen==="turn"&&view&&<><Rail count={view.length} at={view.address.step}/><p className="turn-language"><Icon name={view.role==="recognize"?"listen":"mic"}/>第 {view.address.step+1} 棒　{view.role==="recognize"?"待识别语音："+view.audioDialect:"本棒朗读："+view.dialect}</p>{view.human?<div className="human-turn" key={view.address.step}><h2>{view.role==="generate"?"朗读":"听写"}</h2>{view.role==="generate"?<><p>{view.source}</p>{prefs.backend==="local"&&<p>录音请控制在 0.2–40 秒。</p>}<Recorder disabled={menu||busy} volume={prefs.volume} submit={recording=>next({recording})}/></>:<>{view.recording&&<AudioFile id={view.address.game} file={view.recording} volume={prefs.volume}/>}<textarea placeholder="把你听到的话写在这里…" aria-label="听写稿" value={draft} onChange={e=>write(e.target.value)}/><button disabled={!draft.trim()||busy} onClick={()=>next({transcript:draft})}>提交听写</button></>}</div>:view.status!=="error"&&<Waiting step={view.address.step} recognizing={view.role==="recognize"}/>}{view.error&&<p role="alert">{view.error} {!view.human&&<button onClick={()=>next()}>重试</button>}</p>}</>}
  {screen==="replay"&&archive&&move&&<>{heading("整局回放")}<Rail count={archive.moves.length} at={at} log={archive} select={select}/><dl className="comparison"><dt>原题</dt><dd>{archive.prompt.text}</dd><dt>最终</dt><dd>{transcriptDisplay(archive.moves.at(-1)?.text??"",originalText)}</dd></dl><button className="transcript-switch" aria-pressed={originalText} onClick={()=>setOriginalText(!originalText)}>{originalText?"显示简体文字":"查看原始转写"}</button><div className="replay-track" key={move.step}>
    <div className="track-tags" role="group" aria-label="本棒信息">
      <span className="tag-dialect">{move.seat.dialect}</span><span className="tag-role">{move.audio?"生成":"识别"}</span><span className="tag-player">{move.seat.human?"真人":"AI"}</span>
@@ -129,6 +163,6 @@ function App(){
      </div>}
    </div>
  </div><FeedbackButtons value={move.feedback} onChange={async value=>{try{replay(await api.feedback({id:archive.id,step:move.step,value}))}catch(e){fail(e)}}}/><button onClick={()=>home("lobby")}>再玩一局</button></>}
- </section>{deleting&&<PauseMenu label="删除历史" onResume={()=>setDeleting("")}><h3 className="delete-title">删除这条历史？</h3><div className="delete-actions"><button autoFocus onClick={()=>setDeleting("")}>取消</button><button onClick={async()=>{try{listing(await api.deleteArchive(deleting));setDeleting("")}catch(e){setDeleting("");fail(e)}}}>确认</button></div></PauseMenu>}{sub&&<section id="settings" className="active">{settingsPage}</section>}{menu&&!sub&&<PauseMenu onResume={resume}>{<><button onClick={resume}>继续游戏</button><button onClick={()=>subpage(true)}>设置</button><button onClick={()=>home("home")}>回到主界面</button><button onClick={()=>api.exit()}>退出游戏</button></>}</PauseMenu>}{error&&<p className="warn" role="alert">{error}</p>}</main>
+ </section>{deleting&&<PauseMenu label="删除历史" onResume={()=>setDeleting("")}><h3 className="delete-title">删除这条历史？</h3><div className="delete-actions"><button autoFocus onClick={()=>setDeleting("")}>取消</button><button onClick={async()=>{try{listing(await api.deleteArchive(deleting));setDeleting("")}catch(e){setDeleting("");fail(e)}}}>确认</button></div></PauseMenu>}{sub&&<section id="settings" className="active">{settingsPage}</section>}{menu&&!sub&&<PauseMenu onResume={resume}>{<><h2>游戏暂停</h2><button className="primary" onClick={resume}>继续游戏</button><button onClick={()=>subpage(true)}>设置</button><button onClick={()=>home("home")}>回到主界面</button><button onClick={()=>api.exit()}>退出游戏</button></>}</PauseMenu>}{error&&<p className="warn" role="alert">{error}</p>}</main>
 }
 createRoot(document.getElementById("root")!).render(<App/>);

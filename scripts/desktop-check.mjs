@@ -82,10 +82,13 @@ async function checkRailPointerStates(ui){
 }
 let ui=await launch();
 try{
- await sleep(600);await ui.capture("home");await ui.click("AI 玩家配置");await ui.until("!!document.querySelector('.routing')");await ui.evaluate("document.querySelector('.routing').open=true");await ui.click("使用 3.1 Flash 方言预设");await ui.capture("backend");await ui.click("保存配置");await ui.until("!!document.querySelector('#home')");assert.equal(await ui.evaluate("window.game.settings().then(v=>v.settings.cloud.BAILIAN_VOICE_YUE)"),"longanhuan_v3.1");
+ await sleep(600);await ui.capture("home");
+ await ui.click("历史");await ui.until("!!document.querySelector('#library')");await ui.click("返回");await ui.until("!!document.querySelector('#home')");
+ await ui.click("设置");await sleep(300);await ui.capture("sound");await ui.click("返回");await ui.until("!!document.querySelector('#home')");
+ await ui.click("AI 玩家配置");await ui.until("!!document.querySelector('.routing')");await ui.evaluate("document.querySelector('.routing').open=true");await ui.click("使用 3.1 Flash 方言预设");await ui.capture("backend");await ui.click("保存配置");await ui.until("!!document.querySelector('#home')");assert.equal(await ui.evaluate("window.game.settings().then(v=>v.settings.cloud.BAILIAN_VOICE_YUE)"),"longanhuan_v3.1");
  await ui.click("设置");assert.equal(await ui.evaluate("document.body.innerText.includes('大字模式')"),false);await ui.click("保存设置");
- await ui.click("开始游戏");await ui.evaluate("document.querySelector('input[type=radio]').click()");
- await ui.click("开始");await ui.until("!!document.querySelector('#turn button')");await ui.evaluate("document.querySelector('.hold-talk').dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true}))");await ui.until("document.querySelector('.hold-talk')?.getAttribute('aria-label')==='松开结束'");await sleep(1200);await ui.evaluate("document.querySelector('.hold-talk').dispatchEvent(new KeyboardEvent('keyup',{key:' ',bubbles:true}))");await ui.until("!!document.querySelector('audio')");await ui.click("提交录音");
+ await ui.click("开始游戏");await sleep(310);await ui.capture("lobby");await ui.evaluate("document.querySelector('input[type=radio]').click()");
+ await ui.click("开始");await ui.until("!!document.querySelector('#turn button')");await sleep(400);await ui.capture("human");await ui.evaluate("document.querySelector('.hold-talk').dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true}))");await ui.until("document.querySelector('.hold-talk')?.getAttribute('aria-label')==='松开结束'");await sleep(1200);await ui.evaluate("document.querySelector('.hold-talk').dispatchEvent(new KeyboardEvent('keyup',{key:' ',bubbles:true}))");await ui.until("!!document.querySelector('audio')");await ui.click("提交录音");
 
  // The same mounted visualizer changes from listening to transmitting during AI handoff.
  await ui.until("document.querySelector('.signal-stage')?.dataset.receiving==='true'");
@@ -130,9 +133,12 @@ try{
  await ui.evaluate("document.querySelector('.gear').click()");await ui.click("设置");await ui.click("保存设置");await ui.click("继续游戏");
  assert.equal(await ui.evaluate("document.querySelector('textarea').value"),"听日下昼四点见。");await ui.click("提交听写");await ui.until("!!document.querySelector('#replay')");
  await ui.command("Emulation.setDeviceMetricsOverride",{width:801,height:600,deviceScaleFactor:1.25,mobile:false});
- try{await checkReplayRail(ui,6)}finally{await ui.command("Emulation.clearDeviceMetricsOverride",{})}
+ try{await checkReplayRail(ui,6);await ui.capture("compact")}finally{await ui.command("Emulation.clearDeviceMetricsOverride",{})}
  await ui.click("再玩一局");
- await ui.evaluate("(()=>{const mode=document.querySelector('#lobby select');mode.value='false';mode.dispatchEvent(new Event('change',{bubbles:true}))})()");
+ await ui.click("全 AI");
+ await ui.until("document.querySelector('.choice button:nth-child(2)').getAttribute('aria-pressed')==='true'");
+ await ui.click("打乱");await ui.until("document.querySelectorAll('.choice button')[3].getAttribute('aria-pressed')==='true'");
+ await ui.click("同语种");
  await ui.evaluate("document.querySelectorAll('#lobby input[type=radio]')[2].click()");
  await ui.click("开始");await ui.until("!!document.querySelector('#replay')");
  await checkReplayRail(ui,8);

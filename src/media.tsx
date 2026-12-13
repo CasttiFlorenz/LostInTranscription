@@ -83,6 +83,7 @@ export function Recorder({submit,volume,disabled}:{submit:(b:Uint8Array)=>void;v
     <button className="hold-talk" aria-label={micLabel} title={micLabel} disabled={disabled||phase==="encoding"} onPointerDown={e=>{if(e.button!==0||!e.isPrimary)return;e.currentTarget.setPointerCapture(e.pointerId);void record()}} onPointerUp={release} onPointerCancel={release} onLostPointerCapture={release}
     onKeyDown={e=>{if([" ","Enter"].includes(e.key)){e.preventDefault();if(!e.repeat)void record()}}} onKeyUp={e=>{if([" ","Enter"].includes(e.key)){e.preventDefault();release()}}} onBlur={release}>
     <svg aria-hidden="true" viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"><rect x="11" y="3" width="10" height="16" rx="5"/><path d="M7 14a9 9 0 0 0 18 0M16 23v5m-5 0h10"/></svg></button></div>
-    {src&&<Player src={src} volume={volume}/>}
+    <span className="mic-tip">{micLabel}</span>
+    {src&&<Player src={src} volume={volume}/> }
     {result&&src&&phase==="idle"&&<button className="primary" disabled={disabled} onClick={()=>submit(result)}>提交录音</button>}{error&&<p role="alert">{error}</p>}</>
 }
