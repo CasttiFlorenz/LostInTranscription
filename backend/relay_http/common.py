@@ -44,13 +44,19 @@ def _hash(stream):
 
 @contextmanager
 def gpu_lock(path):
-    """获取跨进程的非阻塞独占锁。拿不到锁就返回 429，不在服务内排队。"""
+    """按启动配置限时等待跨进程独占锁，默认立即返回 429。"""
     # 服务运行期间不要删除或替换这个锁文件，否则两个进程会失去互斥。
     with open(path, 'a+') as stream:
-        try:
-            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise JobError('GPU_BUSY', '另一条语音任务正在运行，请稍后重试', 429)
+        deadline = time.monotonic() + min(120, max(0, float(os.getenv('RELAY_GPU_WAIT', '0'))))
+        while True:
+            try:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise JobError('GPU_BUSY', '另一条语音任务正在运行，请稍后重试', 429)
+                time.sleep(min(0.2, remaining))
         try:
             yield stream.fileno()
         finally:

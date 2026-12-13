@@ -93,15 +93,35 @@ test('local service errors preserve the step and support manual retry',async t=>
   h.provider=m.provider;await h.advance(h.address);assert.equal(h.index,1);
  }
 });
-test('rapid pause/resume drains old calls and discards late provider results',async t=>{
+test('cloud pause/resume drains old calls and discards late provider results',async t=>{
  const root=await mkdtemp(join(tmpdir(),'lit-pause-'));t.after(()=>rm(root,{recursive:true,force:true}));
  let release,calls=0;
  const m=mock();const original=m.provider.synthesize.bind(m.provider);
  m.provider.synthesize=async(...args)=>{calls++;if(calls===1)return new Promise(ok=>release=()=>ok('late'));return original(...args)};
- const h=new Host(root,m.provider,{pool:['粤语','川渝话'],length:4,mixed:false,seed:1,mode:'local'});
+ const h=new Host(root,m.provider,{pool:['粤语','川渝话'],length:4,mixed:false,seed:1,mode:'cloud'});
  const old=h.advance(h.address);
  while(!release)await new Promise(ok=>setTimeout(ok,1));
  h.pause();h.resume();const resumed=h.advance(h.address);release();await Promise.all([old,resumed]);
  assert.equal(h.index,0);assert.equal(calls,1);assert.equal(h.status,'ready');
  await h.advance(h.address);assert.equal(h.index,1);assert.equal(calls,2);
+});
+
+test('local pause retains in-flight synthesis and recognition without committing while paused',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'lit-local-pause-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const {provider,calls}=mock();
+ const h=new Host(root,provider,{pool:['普通话'],length:4,mixed:false,seed:1,mode:'local'});
+ for(const method of ['synthesize','recognize']){
+  const original=provider[method].bind(provider);
+  const started=Promise.withResolvers(),gate=Promise.withResolvers();
+  provider[method]=async(...args)=>{started.resolve();await gate.promise;return original(...args)};
+  const index=h.index;
+  const pending=h.advance(h.address);
+  await started.promise;
+  h.pause();gate.resolve();await pending;
+  assert.equal(h.status,'paused');assert.equal(h.index,index);
+  h.resume();await h.advance(h.address);
+  assert.equal(h.index,index+1);
+ }
+ assert.equal(calls.filter(c=>c.init.method==='POST').length,2);
 });

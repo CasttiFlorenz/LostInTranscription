@@ -26,6 +26,8 @@ async function atomic(path:string, data:string|Buffer){
 export class Host{
   root:string;provider:Provider;log:Archive;status:Status="ready";error="";
   controller?:AbortController;
+  // Local inference continues on the server during pause. Keep its result for this step.
+  private readonly localSession = new AbortController();
   private active?:Promise<ReturnType<Host["view"]>>;
   private cache:{draft?:string;url?:string;audio?:Buffer;text?:string}={};
   constructor(root:string,provider:Provider,options:Options){
@@ -46,7 +48,7 @@ export class Host{
   get address():Address{return {game:this.log.id,round:Math.floor(this.index/2)+1,step:this.index}}
   pause(){if(["ready","running","error"].includes(this.status)){this.controller?.abort();this.status="paused"}}
   resume(){if(this.status==="paused")this.status=this.error?"error":"ready"}
-  cancel(){this.controller?.abort();this.status="cancelled"}
+  cancel(){this.localSession.abort();this.controller?.abort();this.status="cancelled"}
   // Only the public projection is sent to a player. The full archive opens at settlement.
   view(){
     const seat=this.log.seats[this.index];
@@ -69,6 +71,7 @@ export class Host{
        !["ready","error"].includes(this.status))return this.view();
     const seat=this.log.seats[this.index], controller=new AbortController();
     this.controller=controller;const signal=controller.signal;
+    const inference=this.log.mode==="local"?this.localSession.signal:signal;
     this.status="running";this.error="";
     const start=performance.now(), cache=this.cache;
     const move:Move={...address,seat,ms:0};
@@ -81,7 +84,7 @@ export class Host{
           if(!submission.recording?.length)throw new Error("请先录音");
           cache.audio=Buffer.from(submission.recording);wavRate(cache.audio);
         }else{
-          if(!cache.url){const url=await this.provider.synthesize(this.source,seat.dialect,signal);valid();cache.url=url}
+          if(!cache.url){const url=await this.provider.synthesize(this.source,seat.dialect,inference);inference.throwIfAborted();cache.url=url;valid()}
           if(!cache.audio){
             try{const bytes=await this.provider.download(cache.url,signal);valid();cache.audio=bytes}
             catch(error){if(!signal.aborted && error instanceof Error && error.message.includes("过期"))cache.url=undefined;throw error}
@@ -93,7 +96,7 @@ export class Host{
         move.text=textValue(submission.transcript,"听写");
       }else{
         const bytes=await readFile(join(this.directory,this.log.moves.at(-1)!.audio!));valid();
-        if(!cache.text){const text=await this.provider.recognize(bytes,signal,seat.dialect);valid();cache.text=text}
+        if(!cache.text){const text=await this.provider.recognize(bytes,inference,seat.dialect);inference.throwIfAborted();cache.text=text;valid()}
         move.text=cache.text;
       }
       move.ms=Math.round(performance.now()-start);
