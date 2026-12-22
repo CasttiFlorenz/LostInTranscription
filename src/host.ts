@@ -14,7 +14,7 @@ export interface Address {game:string; round:number; step:number}
 export type Feedback="flower"|"egg";
 export interface Move extends Address {seat:Seat; source?:string; draft?:string; audio?:string; text?:string; ms:number;feedback?:Feedback}
 export interface Archive {
-  schema:1; id:string; seed:number; started:string; mode:string; prompt:Prompt;
+  schema:1; id:string; seed:number; started:string; mode:string; languageMode?: "auto" | "known"; prompt:Prompt;
   seats:Seat[]; moves:Move[]; scores:ReturnType<typeof judge>;
 }
 export interface Options {pool:Dialect[]; length:number; mixed:boolean; shuffled?:boolean; seed:number; mode:string; promptIndex?:number;humanPosition?:HumanPosition;promptText?:string}
@@ -40,7 +40,7 @@ export class Host{
       prompt={text:options.promptText.trim(),facts:[]};
     }
     this.log={schema:1,id:randomUUID(),started:new Date().toISOString(),seed:options.seed,
-      mode:options.mode,prompt,
+      mode:options.mode,...(provider.languageMode?{languageMode:provider.languageMode}:{}),prompt,
       seats:lineup(options.pool,options.length,options.mixed,options.seed,options.shuffled,options.humanPosition),moves:[],scores:[]};
   }
   get directory(){return join(this.root,this.log.id)}
@@ -97,7 +97,7 @@ export class Host{
         move.text=textValue(submission.transcript,"听写");
       }else{
         const bytes=await readFile(join(this.directory,this.log.moves.at(-1)!.audio!));valid();
-        if(!cache.text){const text=await this.provider.recognize(bytes,inference,seat.dialect);inference.throwIfAborted();cache.text=text;valid()}
+        if(!cache.text){const text=await this.provider.recognize(bytes,inference,this.provider.recognitionDialectSource==="speaker"?this.log.moves.at(-1)!.seat.dialect:seat.dialect);inference.throwIfAborted();cache.text=text;valid()}
         move.text=cache.text;
       }
       move.ms=Math.round(performance.now()-start);

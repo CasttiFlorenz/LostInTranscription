@@ -58,7 +58,9 @@ bash /path/to/LostInTranscription/backend/relay_http/start.sh asr
 | 下载 | GET :8011/audio/{job_id}/output | WAV 原始字节 |
 | 识别 | POST :8012/asr?dialect=...&request_id=...，请求体为音频原始字节 | text_raw、input_audio_sha256 |
 
-dialect：普通话 zh、粤语 yue、川渝话 chuan。普通话 TTS 使用 lang=Chinese, accent=None；方言使用对应 accent。ASR 自动检测语言，dialect 用于记录，不会强制识别成指定方言或字形。简体/繁体的回放显示由客户端处理，text_raw 保留模型输出。
+dialect：普通话 zh、粤语 yue、川渝话 chuan。普通话 TTS 使用 lang=Chinese, accent=None；方言使用对应 accent。ASR 查询参数 language_mode 默认为 auto，使用 language=None 自动判断。设为 known 时，普通话和川渝话映射到 Chinese，粤语映射到 Cantonese。川渝话只限定为中文，不指定四川口音。结果中的 model.language_setting 和 model.language_mode 记录实际配置。简体/繁体的回放显示由客户端处理，text_raw 保留模型输出。
+
+本地游戏的「AI配置」提供「识别方式」，可选「自动判断」或「按朗读方言」。后者使用上一棒朗读席位的预设语种，真人可能说出不同语种。旧设置文件默认迁移为自动判断。更新后需从本仓库的 backend/relay_http/start.sh 启动 ASR 服务，确保同目录的 language.py、server.py、infer_job.py 和 common.py 都来自新版源码。仅重建 Windows 客户端不会更新 WSL 中的独立代码副本。
 
 文本限 1–120 字符；音频限 0.2–40 秒、8 MiB。服务仅监听本机 loopback。任务数据保存在 RELAY_ROOT/records/http 下。
 

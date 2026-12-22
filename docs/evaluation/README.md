@@ -12,6 +12,28 @@ No model, network connection or API key is required. The script recomputes all 7
 
 The raw fields are provider (`mode`), zero-based prompt index (`p`), starting dialect (`start`), one-based round (`t`), speaker and listener settings, input (`source`), transcript (`text`), TTS and ASR times in milliseconds, and the SHA-256 digest of the WAV (`hash`). The audio itself is not included. All prompts are built in. The other row fields are derived scores.
 
+## Language constraint ablation
+
+The original `benchmark.json` remains the published automatic-detection baseline. This new experiment uses local models only. It does not call paid cloud APIs.
+
+In the desktop application's local AI settings, recognition can be set to 自动判断 (auto) or 按朗读方言 (known). Auto is the default. Known uses the preceding speaker's declared dialect, including with shuffled listener seats. Mandarin and Sichuan–Chongqing speech map to Chinese, and Cantonese maps to Cantonese. A human speaker can depart from the declared dialect.
+
+Restart ASR from this repository's updated `backend/relay_http/start.sh` before collecting data. Its health response must include `language_modes: ["auto", "known"]`. Older services are rejected for constrained recognition.
+
+```sh
+node docs/evaluation/ablation.mjs run
+node docs/evaluation/ablation.mjs analyze
+```
+
+The script first synthesizes 18 original prompt/dialect pairs once each. Both recognizer settings receive identical WAV bytes. Recognition order alternates by sample. It then continues six four-round relays per setting, reusing the matching first-round outputs. Later inputs can differ between conditions. Collection requires 54 TTS and 72 ASR calls, executed serially. It makes 84 output records because 12 first-round records also serve as relay round one.
+
+The ignored `docs/evaluation/ablation/` directory stores WAV files, checksums, transcripts, timings and a manifest. Restarting the same command resumes completed checkpoints. Do not edit the files while collecting. Analysis writes `summary.json`, including matched-audio CER, per-dialect scores, keyword retention, and round-by-round cumulative and step CER.
+
+Optional argument three selects a new output directory for a separate replication. Both commands must use the same directory. `LOCAL_TTS_BASE_URL` and `LOCAL_ASR_BASE_URL` can override the local endpoints. Auto and known chains are collected sequentially, so latency comparisons can be affected by collection time and system load. ASR timing in known mode includes a small health capability check. Record model revisions and device conditions when reporting fresh results.
+
+Raw audio is retained for this experiment. An old waveform digest alone cannot reconstruct the original benchmark's audio, so its first-round results should not be presented as a matched-audio ablation against this new run.
+
+
 - `plan.mjs` defines the fixed schedule. M, C and S denote Mandarin, Cantonese and Sichuan–Chongqing speech.
 - `first` pools 18 original inputs per provider. M, C and S each cover six first rounds.
 - `R1` through `R4` follow the same six relays. Their initial observations also belong to `first`. The groups overlap.

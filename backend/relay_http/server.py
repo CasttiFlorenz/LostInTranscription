@@ -66,7 +66,7 @@ def create_app(kind=None, root=None):
         last = sorted(jobs.records.glob('*/record.json'), key=lambda p: p.stat().st_mtime, reverse=True)
         return {'service': kind, 'http_alive': True, 'configured': not missing,
                 'model_loaded': False, 'model_validation': '需实际 /tts 或 /asr 成功验证',
-                'lifecycle': 'per_request_process', 'missing': missing,
+                'lifecycle': 'per_request_process', 'language_modes': ['auto', 'known'], 'missing': missing,
                 'last_record_exists': bool(last)}
 
     @app.get('/audio/{job_id}/{variant}')
@@ -97,7 +97,7 @@ def create_app(kind=None, root=None):
             return result
     else:
         @app.post('/asr')
-        async def asr(request: Request, dialect: Literal['zh', 'yue', 'chuan'], request_id: str):
+        async def asr(request: Request, dialect: Literal['zh', 'yue', 'chuan'], request_id: str, language_mode: Literal['auto', 'known'] = 'auto'):
             """接收原始音频字节，保存后再启动一次性识别进程。dialect 只作记录。"""
             if not re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', request_id):
                 raise JobError('INVALID_INPUT', 'request_id 格式不正确', 422)
@@ -115,7 +115,7 @@ def create_app(kind=None, root=None):
                 if count == 0:
                     raise JobError('INVALID_AUDIO', '音频为空', 422)
                 payload = {'dialect': dialect, 'request_id': request_id,
-                           'original_content_type': request.headers.get('content-type', 'application/octet-stream')}
+                           'language_mode': language_mode, 'original_content_type': request.headers.get('content-type', 'application/octet-stream')}
                 result = await asyncio.to_thread(jobs.execute, folder, job, payload)
                 result = dict(result, original_audio_url=f"/audio/{job['job_id']}/original")
                 write_json(folder / 'record.json', result)

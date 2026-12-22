@@ -36,7 +36,7 @@ async function loadConfig(){
   env={...process.env,...file};
 }
 const page=pathToFileURL(join(__dirname,"index.html")).href;
-const defaults={presetVersion:0,volume:80,music:24,effects:60,subtitles:true,pools:{} as Record<string,string[]>,pool:[...dialects],backend:"cloud",cloud:{} as Partial<BackendOptions>};
+const defaults={localLanguageMode:"auto" as "auto" | "known",presetVersion:0,volume:80,music:24,effects:60,subtitles:true,pools:{} as Record<string,string[]>,pool:[...dialects],backend:"cloud",cloud:{} as Partial<BackendOptions>};
 let settings={...defaults};
 const store=()=>join(app.getPath("userData"),"games");
 function provider(){
@@ -48,7 +48,7 @@ function provider(){
     return new LocalSpeech(
       env.LOCAL_TTS_BASE_URL || "http://127.0.0.1:8011",
       env.LOCAL_ASR_BASE_URL || "http://127.0.0.1:8012",
-      Number(env.LOCAL_TIMEOUT_MS || "510000")
+      Number(env.LOCAL_TIMEOUT_MS || "510000"), undefined, settings.localLanguageMode
     );
   }
   const key=env.DASHSCOPE_API_KEY||"";
@@ -76,6 +76,7 @@ function register(){
       if(next.backend === "local" &&
          next.pool.some((d: any) => !localDialects.includes(d)))
         throw new Error("本地模式仅支持普通话、粤语和川渝话");
+      if(!["auto","known"].includes(next.localLanguageMode))throw Error("识别方式无效");
       const cloud=backendOptions(env,next.cloud);
       for(const value of Object.values(cloud))if(typeof value!=="string"||value.length>180||value.startsWith("sk-")||/[\r\n]/.test(value))throw Error("模型参数或音色 ID 格式无效");
       serviceBase(cloud.BAILIAN_REGION,cloud.BAILIAN_WORKSPACE_ID);
@@ -94,7 +95,7 @@ function register(){
       }
       pools[next.backend]=next.pool;
       const updated={presetVersion:1,cloud,pools,music:Math.min(100,Math.max(0,Number(next.music))),volume:Math.min(100,Math.max(0,Number(next.volume))),effects:Math.min(100,Math.max(0,Number(next.effects))),
-        subtitles:!!next.subtitles,pool:next.pool,backend:next.backend};
+        localLanguageMode:next.localLanguageMode,subtitles:!!next.subtitles,pool:next.pool,backend:next.backend};
       const target=join(app.getPath("userData"),"settings.json"),temp=target+randomUUID();
       await writeFile(temp,JSON.stringify(updated));await rename(temp,target);settings=updated;return settings;
     },
@@ -138,6 +139,7 @@ function register(){
 app.whenReady().then(async()=>{
   await mkdir(app.getPath("userData"),{recursive:true});
   try{Object.assign(settings,JSON.parse(await readFile(join(app.getPath("userData"),"settings.json"),"utf8")))}catch{}
+  if(!["auto","known"].includes(settings.localLanguageMode))settings.localLanguageMode="auto";
   settings.pool=settings.pool.filter(d=>dialects.includes(d));
   if(!settings.pool.length)settings.pool=[...dialects];
   // Upgrade saved factory presets once, preserving custom models and voices.
