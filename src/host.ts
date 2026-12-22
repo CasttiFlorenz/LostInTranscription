@@ -1,3 +1,4 @@
+import {measureRelay} from "./metrics.ts";
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, readdir, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -115,6 +116,7 @@ export async function archives(root:string){
   const ids=await readdir(root);
   const records=await Promise.all(ids.map(async id=>{
     try{const log=await openArchive(root,id);return {id,date:log.started,title:log.prompt.text,length:log.moves.length,
+      metrics:measureRelay(log),
       flowers:log.moves.filter(m=>m.feedback==="flower").length,eggs:log.moves.filter(m=>m.feedback==="egg").length}}
     catch{return null}
   }));

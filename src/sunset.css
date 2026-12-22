@@ -406,3 +406,9 @@ main:has(#config,#library) .studio:after{content:"";position:absolute;inset:0;ba
 .service-row{display:flex;align-items:center;justify-content:center;gap:1em;margin:1vh 0;color:#ffedcf;font-size:.85rem}
 .service-row button{font-size:inherit;min-height:32px;padding:4px 12px;border:1px solid #c1995d;background:#102a2a}
 #config .hint{margin:.6em auto 1em}
+
+#library .history-line{
+  display:flex;justify-content:center;gap:clamp(12px,2vw,22px);
+  color:#ffda99;font-size:clamp(14px,1.65vw,17px);font-variant-numeric:tabular-nums;
+  white-space:nowrap;text-shadow:0 1px 5px #000;
+}
