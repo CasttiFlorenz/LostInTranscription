@@ -1,5 +1,5 @@
 import {createHash, randomUUID} from "node:crypto";
-import type {SpeechProvider} from "./provider.ts";
+import type {SpeechProvider, LanguageMode} from "./provider.ts";
 import type {Dialect} from "./lineup.ts";
 import {wavRate} from "./bailian.ts";
 
@@ -29,6 +29,8 @@ function digest(value: unknown): string {
 }
 
 export class LocalSpeech implements SpeechProvider {
+  readonly languageMode: LanguageMode;
+  get recognitionDialectSource(): "speaker" | undefined { return this.languageMode === "known" ? "speaker" : undefined }
   private tts: string;
   private asr: string;
   private timeoutMs: number;
@@ -37,8 +39,11 @@ export class LocalSpeech implements SpeechProvider {
     ttsBase = "http://127.0.0.1:8011",
     asrBase = "http://127.0.0.1:8012",
     timeoutMs = 510000,
-    transport: typeof fetch = fetch
+    transport: typeof fetch = fetch,
+    languageMode: LanguageMode = "auto"
   ) {
+    if(!["auto","known"].includes(languageMode))throw new Error("识别方式无效");
+    this.languageMode = languageMode;
     this.tts = origin(ttsBase);
     this.asr = origin(asrBase);
     this.timeoutMs = timeoutMs;
@@ -107,10 +112,15 @@ export class LocalSpeech implements SpeechProvider {
   }
   async recognize(bytes: Buffer, signal: AbortSignal, dialect?: Dialect) {
     const d = code(dialect);
+    if(this.languageMode === "known") {
+      const health = await (await this.request(this.asr + "/health", signal)).json() as Reply;
+      if(!health.language_modes?.includes("known"))throw new Error("请更新并重启本地 ASR 后端后使用按朗读方言识别");
+    }
     wavRate(bytes);
     if(bytes.length > 8 * 1024 * 1024) throw new Error("录音超过 8 MiB");
     const u = new URL(this.asr + "/asr");
     u.searchParams.set("dialect", d);
+    u.searchParams.set("language_mode", this.languageMode);
     u.searchParams.set("request_id", randomUUID());
     const data = await this.json(u.href, signal, {
       method: "POST", headers: {"Content-Type": "audio/wav"},

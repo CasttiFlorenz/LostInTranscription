@@ -9,6 +9,7 @@ import time
 import traceback
 
 from common import JobError, sha256, write_json
+from language import asr_language
 
 
 def prepare_audio(folder):
@@ -42,6 +43,7 @@ def run(kind, folder, root):
     manifest = json.loads((root / 'records/versions/model-manifest.json').read_text(encoding='utf-8'))
     # 先完成音频解码和校验，再导入体积很大的 torch 与模型。
     audio_data = prepare_audio(folder) if kind == 'asr' else None
+    language = asr_language(payload) if kind == "asr" else None
     import torch
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise JobError('MODEL_UNAVAILABLE', '需要可访问且支持 BF16 的 NVIDIA GPU', 503)
@@ -59,7 +61,7 @@ def run(kind, folder, root):
         # _model 只用于读取实际 dtype，属于作者实现里的内部属性。
         network = getattr(model.generator, '_model', None)
     else:
-        # 使用作者的 Qwen3-ASR 接口；language 保持为空，让模型自行检测语言。
+        # 使用作者的 Qwen3-ASR 接口；language 由请求模式决定，缺省使用自动检测。
         from qwen_asr import Qwen3ASRModel
         model = Qwen3ASRModel.from_pretrained(str(root / 'models/qwen_asr'),
             dtype=torch.bfloat16, device_map='cuda:0', attn_implementation='flash_attention_2',
@@ -85,7 +87,7 @@ def run(kind, folder, root):
                 max_audio_length_ms=40000)
         else:
             samples, sr, duration = audio_data
-            recognized = model.transcribe(audio=(samples, sr), language=None)
+            recognized = model.transcribe(audio=(samples, sr), language=language)
     torch.cuda.synchronize()
     metrics['infer_s'] = time.perf_counter() - started
     metrics['infer_peak_allocated_MiB'] = torch.cuda.max_memory_allocated() / 2**20
@@ -108,7 +110,7 @@ def run(kind, folder, root):
         result = {'audio_sha256': sha256(folder / 'audio.wav'), 'sample_rate': model.sample_rate,
                   'duration_s': duration, 'received_text': payload['text'], 'tts_normalized_text': None}
     else:
-        configuration.update(backend='transformers', language_setting=None,
+        configuration.update(backend='transformers', language_setting=language, language_mode=payload.get("language_mode", "auto"),
                              max_inference_batch_size=1, max_new_tokens=256)
         result = {'text_raw': recognized[0].text, 'text': recognized[0].text,
                   'detected_language': recognized[0].language,

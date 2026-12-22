@@ -1,6 +1,7 @@
 # Local checkpoints and API request counters
 /live/
 /benchmark.local.json
+/ablation/
 
 # Exploratory replay analysis, excluded from the controlled study
 /evaluate.mjs

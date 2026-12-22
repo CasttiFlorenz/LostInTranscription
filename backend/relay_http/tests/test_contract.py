@@ -73,6 +73,19 @@ class HTTPContract(unittest.TestCase):
         self.assertTrue(body['configured'])
         self.assertFalse(body['model_loaded'])
 
+    def test_language_mode_validation_and_forwarding(self):
+        self.assertEqual(self.asr.get('/health').json()['language_modes'], ['auto', 'known'])
+        with patch('common.run_process', side_effect=self.fake_child) as child:
+            invalid = self.asr.post('/asr?dialect=yue&request_id=invalid&language_mode=bad', content=wav())
+            self.assertEqual(invalid.status_code, 422)
+            child.assert_not_called()
+            for suffix, expected in [('', 'auto'), ('&language_mode=known', 'known')]:
+                response = self.asr.post('/asr?dialect=yue&request_id=mode' + suffix, content=wav())
+                self.assertEqual(response.status_code, 200)
+                folder = self.asr.app.state.jobs.records / response.json()['job_id']
+                payload = json.loads((folder / 'request.json').read_text(encoding='utf-8'))
+                self.assertEqual(payload['language_mode'], expected)
+
     def test_mandarin_round_trip(self):
         with patch('common.run_process', side_effect=self.fake_child):
             response = self.tts.post('/tts', json={'request_id': 'mandarin', 'dialect': 'zh', 'text': '今天下午四点见。'})
