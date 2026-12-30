@@ -16,7 +16,7 @@ The raw fields are provider (`mode`), zero-based prompt index (`p`), starting di
 
 The original `benchmark.json` remains the published automatic-detection baseline. This new experiment uses local models only. It does not call paid cloud APIs.
 
-In the desktop application's local AI settings, recognition can be set to 自动判断 (auto) or 按朗读方言 (known). Auto is the default. Known uses the preceding speaker's declared dialect, including with shuffled listener seats. Mandarin and Sichuan–Chongqing speech map to Chinese, and Cantonese maps to Cantonese. A human speaker can depart from the declared dialect.
+In the desktop application's local AI settings, recognition can use automatic detection (`auto`) or the language declared by the previous speaker (`known`). Auto is the default. Known uses the preceding speaker's declared dialect, including with shuffled listener seats. Mandarin and Sichuan–Chongqing speech map to Chinese, and Cantonese maps to Cantonese. A human speaker can depart from the declared dialect.
 
 Restart ASR from this repository's updated `backend/relay_http/start.sh` before collecting data. Its health response must include `language_modes: ["auto", "known"]`. Older services are rejected for constrained recognition.
 
@@ -42,7 +42,7 @@ Raw audio is retained for this experiment. An old waveform digest alone cannot r
 
 ## Collect a new run (optional)
 
-Use a fresh checkout for a separate run. Start the local TTS and ASR services as described in the backend README. Set `DASHSCOPE_API_KEY` in the environment or the untracked root `.env` file. Cloud calls may incur charges.
+Use a fresh checkout for a separate run. Start the local TTS and ASR services as described in the backend README. Set `DASHSCOPE_API_KEY` in the environment or the untracked root `.env` file. Cloud calls may incur charges. The live collector uses the shared Beijing endpoint and default local ports, independently of desktop settings.
 
 ```sh
 node docs/evaluation/live.mjs local cloud

@@ -5,7 +5,10 @@
   align-items: center;
   justify-items: center;
 }
-.replay-output .transport, .replay-output #detail { margin-block: 0; }
+.replay-output .transport,
+.replay-output #detail {
+  margin-block: 0;
+}
 .replay-output .transcript-slot {
   box-sizing: border-box;
   width: min(90%, 640px);
@@ -14,23 +17,66 @@
   scrollbar-gutter: stable both-edges;
   overflow-wrap: anywhere;
 }
-.replay-output summary { cursor: pointer; }
-.replay-output details[open] summary { margin-bottom: .3em; }
-.audio-placeholder { height: 44px; pointer-events: none; color: var(--line); }
+.replay-output summary {
+  cursor: pointer;
+}
+.replay-output details[open] summary {
+  margin-bottom: 0.3em;
+}
+.audio-placeholder {
+  height: 44px;
+  pointer-events: none;
+  color: var(--line);
+}
 .audio-placeholder > i {
   box-sizing: border-box;
-  width: 44px; height: 44px;
-  border-radius: 50%; border: 1px solid currentColor;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
 }
-.audio-placeholder > span { flex: 1; height: 3px; background: currentColor; border-radius: 2px; }
+.audio-placeholder > span {
+  flex: 1;
+  height: 3px;
+  background: currentColor;
+  border-radius: 2px;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .replay-track .track-tags { animation: tag-settle 160ms ease-out backwards; }
-  .replay-track .replay-output { animation: track-arrive 160ms ease-out backwards; }
-  .replay-track #detail { animation: none; }
-  .audio-placeholder { animation: show-placeholder 180ms 120ms backwards; }
-  @keyframes tag-settle { from { opacity: .35; transform: translateY(3px); } }
-  @keyframes track-arrive { from { opacity: 0; transform: translateY(2px); } }
-  @keyframes show-placeholder { from { opacity: 0; } }
+  .replay-track .track-tags {
+    animation: tag-settle 160ms ease-out backwards;
+  }
+  .replay-track .replay-output {
+    animation: track-arrive 160ms ease-out backwards;
+  }
+  .replay-track #detail {
+    animation: none;
+  }
+  .audio-placeholder {
+    animation: show-placeholder 180ms 120ms backwards;
+  }
+  @keyframes tag-settle {
+    from {
+      opacity: 0.35;
+      transform: translateY(3px);
+    }
+  }
+  @keyframes track-arrive {
+    from {
+      opacity: 0;
+      transform: translateY(2px);
+    }
+  }
+  @keyframes show-placeholder {
+    from {
+      opacity: 0;
+    }
+  }
 }
 
-.transport input[type=range]{background:linear-gradient(to right,var(--blue) var(--played,0%),var(--line) var(--played,0%))}
+.transport input[type="range"] {
+  background: linear-gradient(
+    to right,
+    var(--blue) var(--played, 0%),
+    var(--line) var(--played, 0%)
+  );
+}

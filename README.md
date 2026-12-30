@@ -1,76 +1,116 @@
 # Lost in Transcription
 
-Windows 语音接力游戏。每局 4、6 或 8 棒，朗读与识别交替进行，最后逐棒回放实际录音和转写，看看一句话从哪里开始变样。
+A Windows desktop game of telephone across Chinese dialects. A speaker reads a line, a listener transcribes it, and the next speaker reads **that transcript**. Replay the recordings side by side with the original sentence to find the first change. The interface is in English. The Chinese prompts, speech and transcripts are part of the experiment.
 
-![黄昏海港主菜单 · 离线演示](docs/menu.jpg)
+![The English main menu in offline demo mode](docs/menu.png)
 
-## 第一次玩
+## Choose how to play
 
-想先体验一局？按下方启动步骤完成构建后，运行 `npm run demo`，选择「开始游戏」→「全 AI」。演示不需要 API Key、显卡或 WSL。要用自己的语音测试真实识别，请使用百炼或本地模型。
+| Mode | What you need beyond the desktop app | What happens |
+| --- | --- | --- |
+| Offline demo | Nothing | Bundled WAVs and scripted answers exercise the relay and replay. They cannot recognize new speech. |
+| Bailian cloud | Internet, a standard Alibaba Cloud Model Studio API key and model access | Real speech synthesis (TTS) and recognition (ASR). Text and audio go to the provider. Requests can cost money. |
+| Local models | Linux or WSL 2 with a compatible NVIDIA GPU and two Python services | M5-TTS and Qwen3-ASR run on your machine. See the [local setup guide](backend/README.md). |
 
-- **AI配置** 中选择运行方式和语种。百炼的模型、音色与接入地址可以展开修改。
-- **开始游戏** 进入开局准备，也可以从这里打开「历史」回听之前的对局。
-- **设置** 分别调整语音、游戏音效和背景音乐。菜单、接力和回放采用不同的钢琴编曲，真人接棒或播放录音时配乐淡出。
+**Already have the Windows package?** Extract the entire folder somewhere writable. Keep the executable beside its DLLs and `resources` directory. Open `Offline Demo.cmd` for a trial or `LostInTranscription.exe` for real speech. You can skip the source build and Node.js installation.
 
-## 游戏方式
+## Build and play a first game
 
-- **全 AI**：系统从题库随机抽题，AI 完成全部接力。
-- **人机混合**：每局由真人接一棒。系统抽题时可随机接棒、选择第 1 棒朗读或在后续随机接棒。
-- **自主出题**：在人机混合中输入 1–120 字的题目，由出题者完成第 1 棒朗读，后续交给 AI。
-- **普通话接力**：在「AI配置」中只勾选普通话，也可以混合选择普通话和方言。
+Use Windows x64 with [Git](https://git-scm.com/downloads/win) and [Node.js 24 x64](https://nodejs.org/en/download) including npm. The install needs network access to npm and the Electron binary download. Python, WSL, a GPU and an API key are unnecessary for the demo and desktop build.
 
-听写界面会标出录音实际使用的语种。设置了玩家反馈交互机制，每棒可献花或扔鸡蛋，表示“这棒很棒”或“这棒听岔了”；反馈保存在该局历史记录中。
-
-## 启动
-
-需要 Windows x64、Node.js 24 和 npm。
+Open PowerShell in a writable parent directory. If you downloaded a source archive, extract it and change to the directory containing `package.json` instead of cloning.
 
 ```powershell
+git clone https://github.com/CasttiFlorenz/LostInTranscription.git
+cd LostInTranscription
+node --version
+node -p "process.platform + ' ' + process.arch"
+npm --version
 npm ci
+node -p "require('electron')"
 npm run build
-npm start
+npm run demo
 ```
 
-在「AI配置」中选择运行方式和参与语种并保存，至少选择一种语种。
+Expect `v24.x.x` and `win32 x64`. The lockfile installs React, OpenCC, Electron, esbuild and TypeScript locally. The Electron check fetches the Electron runtime if needed and prints its executable path. The build recreates `dist/`. Choose **Play**, select **AI only**, set **Turns** to **4** and press **Start**. Check that you hear the sample speech, see a transcript and can replay the game. Close the demo before starting a real session.
 
-### 本地模型模式
+For normal use, run `npm start` from the repository root. Rebuild after source edits. After pulling updates, run `npm ci` again if dependencies changed.
 
-按 [后端部署说明](backend/README.md) 准备模型和独立环境。在「AI配置」选择「本地小模型」，检查朗读和听写两项状态。
+## Configure real speech
 
-| 功能 | 模型 | 默认地址 |
+### Bailian cloud
+
+1. In [Alibaba Cloud Model Studio](https://bailian.console.aliyun.com/), check model access, billing and the region of your workspace. Create a standard API key. Subscription keys beginning with `sk-sp-` are unsupported.
+2. Run `npm start` or open the packaged executable. Open **AI setup**, select **Bailian API** and enter the key. Expand **Models, voices and endpoints** to review the region and model IDs. For a shared regional endpoint, leave the workspace ID blank. For a workspace-specific endpoint, enter the ID only. Match the region to your key.
+3. Keep the default models and voices if available in your region. Select Mandarin alone, click **Save configuration** and run a short all-AI game. A completed speech and transcription pair verifies both endpoints. Then enable other dialects or try a human turn.
+
+| Setting | Default | Purpose |
 | --- | --- | --- |
-| 朗读 | M5-TTS CustomVoice | `http://127.0.0.1:8011` |
-| 听写 | Qwen3-ASR 0.6B | `http://127.0.0.1:8012` |
+| `BAILIAN_REGION` | `cn-beijing` | The client also recognizes `ap-southeast-1`, `cn-hongkong` and `us-east-1`. Model availability varies. |
+| `BAILIAN_WORKSPACE_ID` | empty | Optional workspace subdomain |
+| `BAILIAN_TTS_MODEL` | `qwen-audio-3.1-tts-flash` | Required by the client for the extended dialect set |
+| `BAILIAN_ASR_MODEL` | `qwen-audio-3.1-asr-flash` | Recognition model |
+| `BAILIAN_VOICE_ZH`, `BAILIAN_VOICE_YUE`, `BAILIAN_VOICE_CHUAN` | `longanhuan_v3.1` | Voice IDs for Mandarin, Cantonese and Sichuan–Chongqing speech |
 
-「启动服务」和开局自动启动适用于仓库内运行、使用默认端口的开发环境。客户端会检查仓库旁的 `model-workspace/start.sh` 和仓库内的 `backend/relay_http/start.sh`，使用 WSL 的 `Ubuntu-24.04`、用户 `relay`、工作区 `/home/relay/lit`、`/opt/mamba/bin/micromamba` 和 `/opt/relay` 下的 `relay-m5` 与 `relay-asr` 环境。其他部署方式请按后端说明手动启动两个服务，再检查各自的 `/health`。显示「缺少模型文件」时先检查权重路径。
-支持普通话、粤语、川渝话。每次请求会加载模型，可能需要等待几十秒。
+### Configuration files and secrets
 
-服务地址和超时默认可直接使用；如需调整，复制 .env.example 为 .env 并修改 LOCAL_* 配置。模型权重与 Python 环境不包含在 Windows 客户端中。
+The UI saves a supplied key in **plain text** under `DASHSCOPE_API_KEY`. Keep the file private. Never include it in a commit, screenshot or distributed folder. To configure by hand, create a file once and edit it locally.
 
-录音须为 0.2–40 秒且不超过 8 MiB。暂停或退出会中断客户端等待，服务端推理仍可能继续；GPU 忙时等待当前任务结束后重试。
+```powershell
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+notepad .env
+```
 
-### 百炼 API
+- Source launch reads the repository's `.env`. Direct executable launch reads `.env` beside the executable. The generated root `Play.cmd` points the packaged app at the repository's `.env`.
+- To choose a separate writable location, set `$env:LIT_ENV_FILE` to an absolute file path before launching the app. Create its parent directory first.
+- File values override process variables, including blank values. Saved model, voice and region choices override `BAILIAN_*` defaults. Change these in the UI if editing the file appears to have no effect. Restart after manual edits.
 
-选择「百炼 API」，输入标准 API Key，并选择语种。默认使用 qwen-audio-3.1-tts-flash 和 qwen-audio-3.1-asr-flash；模型、地域与音色可在配置中调整。
+### Local models
 
-### 离线演示
+Follow [the installation and inference checks](backend/README.md) first. Keep both services running, open **AI setup** and select **Local models**, check both connections, select at least one dialect and save. The default endpoints are `http://127.0.0.1:8011` for TTS and `http://127.0.0.1:8012` for ASR. The client accepts loopback HTTP URLs only. The local inference timeout defaults to 510,000 ms.
 
-运行 npm run demo。演示使用随附音频和本机模拟响应，无需 Key 或模型服务。
+## Playing and reviewing a relay
 
-## Windows 客户端
+- Choose 4, 6 or 8 turns. In all-AI play the game supplies the prompt. Mixed play gives you one turn. A custom prompt of 1–120 characters puts you in the first reading seat.
+- Enable microphone access in Windows privacy settings for human reading turns. Use headphones to keep playback out of your recording.
+- Open history from game setup to review recordings, transcripts, character error rates and reactions. The app stores WAVs and game records in `%APPDATA%\lost-in-transcription\games\`. Saved games can be replayed without a running model. Preferences live in the adjacent `settings.json`.
 
-运行 npm run package，完整复制 release/LostInTranscription/，运行其中的 LostInTranscription.exe；Offline Demo.cmd 启动离线演示。打包程序从 exe 同目录读取 .env，也可用 LIT_ENV_FILE 指定配置文件。
+## Package and test
 
-对局和反馈保存在系统应用数据目录下的 lost-in-transcription/games/。历史播放使用本地 WAV，模型服务离线后仍可回放。
-
-## 项目结构
-
-src/ 为客户端，backend/relay_http/ 为模型 HTTP 服务，assets/audio/ 为离线音频素材，tests/ 为自动回归检查，scripts/ 为构建、打包及桌面检查入口。
+Run these commands from the repository root. Close any running packaged copy before rebuilding.
 
 ```powershell
 npm run typecheck
 npm test
+node docs/evaluation/analyze.mjs
+npm run package
 npm run test:desktop
 ```
 
-桌面检查需先运行 npm run package。
+The first two commands check types and run Node tests. The [offline analysis](docs/evaluation/README.md) checks the archived benchmark. Packaging rebuilds the app and produces `release/LostInTranscription/`. The desktop check launches that executable in demo mode with temporary data, simulated media and debugging port `19347`. It requires a Windows desktop session. If Windows cannot capture a hidden window, use `npm run test:desktop -- --no-screenshots` to keep layout and gameplay checks without PNG capture. Python service tests are [separate](backend/README.md).
+
+Distribute the complete output directory from a clean build. Inspect it for leftover `.env` files before sharing. The package includes the Electron runtime and sample audio. Python services and model files are separate.
+
+## Troubleshooting
+
+| Symptom | Next step |
+| --- | --- |
+| PowerShell blocks `npm.ps1` | Use `npm.cmd` in place of `npm` in each command. |
+| Missing Electron executable or missing `dist/main.cjs` | Confirm Node 24 x64, network access and npm install scripts. Run `npm ci`, `node -p "require('electron')"` and `npm run build`. |
+| Demo always produces the same words | Close the demo and use `npm start` or the regular executable. |
+| Cloud 401 or 403 | Check the key, region, workspace and model permissions. `AllocationQuota.FreeTierOnly` means the free quota ran out under free-only mode. Choose demo or local models to avoid charges. Only enable paid usage if intended. See [Bailian error codes](https://help.aliyun.com/zh/model-studio/error-code). |
+| No microphone input | Check the default input device and Windows desktop-app microphone permission. Try all-AI mode to isolate recording problems. |
+| Local service unavailable | Check both `/health` endpoints and the [backend diagnostic steps](backend/README.md). |
+
+## Source map
+
+| Location | Responsibility |
+| --- | --- |
+| `src/main.ts`, `src/preload.ts`, `src/bridge.ts` | Electron window, configuration and desktop bridge |
+| `src/app.tsx`, `src/controls.tsx`, `src/media.tsx` | Game screens, microphone and playback |
+| `src/prompts.ts`, `src/dialects.ts` | Chinese speech corpus and English dialect labels |
+| `src/host.ts`, `src/lineup.ts`, `src/metrics.ts` | Turn order, session state, history and scores |
+| `src/bailian.ts`, `src/local.ts`, `src/offline.ts`, `src/service-error.ts` | Cloud, local and simulated speech and service diagnostics |
+| `backend/relay_http/` | Linux model services and Python contract tests |
+| `assets/audio/`, `docs/evaluation/` | Demo recordings and reproducible experiments |
+| `scripts/`, `tests/` | Build and packaging tools, desktop checks and Node regression tests |

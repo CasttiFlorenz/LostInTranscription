@@ -1,75 +1,175 @@
-# 本地语音服务
+# Local speech services
 
-TTS 使用 [M5-TTS CustomVoice](https://github.com/ASLP-lab/M5-TTS)，ASR 使用 [Qwen3-ASR 0.6B](https://github.com/QwenLM/Qwen3-ASR)。支持普通话、粤语、川渝话。Windows 运行游戏，Linux / WSL 运行模型服务。模型按请求加载，两个服务通过共享文件锁串行使用 GPU。
+Use this guide only for real local inference. For the Windows client, cloud mode or offline demo, follow the [desktop README](../README.md).
 
-## 模型工作目录
+The Windows app talks to two Linux processes over loopback. M5-TTS CustomVoice synthesizes speech on port `8011`. Qwen3-ASR 0.6B transcribes it on port `8012`. Both load a model in a fresh worker for each request, then release it. A shared lock allows one GPU job at a time.
 
-下文 /path/to/model-workspace 和 /path/to/LostInTranscription 均为占位符，请替换为自己的实际路径。
+## 1. Check the host
 
-```text
-model-workspace/
-  models/
-    m5_custom/          # ASLP-lab/M5-TTS-50M-CustomVoice
-    m5_codec/           # ASLP-lab/M5-TTS-Audio-Tokenizer
-    qwen_asr/           # Qwen/Qwen3-ASR-0.6B
-  third_party/M5-TTS/   # M5 官方源码，包含 inference.py
-  records/versions/model-manifest.json
-```
+Use Linux x86-64 under WSL 2 on the Windows machine. The following examples assume Ubuntu, Bash, Git, Conda initialized for Bash and an NVIDIA GPU visible to WSL. Both workers require BF16, CUDA-enabled PyTorch and FlashAttention 2. There is no CPU inference path. Install a compatible Windows NVIDIA driver and, for source builds of FlashAttention, a Linux CUDA toolkit matching your PyTorch build. Check the [M5-TTS](https://github.com/ASLP-lab/M5-TTS) and [Qwen3-ASR](https://github.com/QwenLM/Qwen3-ASR) installation notes and licenses before downloading.
 
-源码与权重版本统一记录在 [model-manifest.example.json](model-manifest.example.json)：m5_source.revision 是 M5 源码的 Git commit，其余 revision 是对应模型权重仓库的版本。
-
-按各模型官方说明安装依赖、准备源码和下载权重，再将该文件复制到工作目录的 records/versions/model-manifest.json，确保记录与实际部署版本一致。
-
-分别准备 relay-m5、relay-asr 两个 Python 环境，在各环境安装相应模型依赖及 HTTP 层依赖：
+Run these commands in Bash **from the repository root**. A Windows checkout at `C:\projects\LostInTranscription` is typically available under `/mnt/c/projects/LostInTranscription` in WSL. Keep the model workspace in the Linux filesystem.
 
 ```bash
-python -m pip install -r /path/to/LostInTranscription/backend/relay_http/requirements-http.txt
+sudo apt-get update
+sudo apt-get install -y git ffmpeg libsndfile1 build-essential
+nvidia-smi
+conda --version
+export REPO="$PWD"
+export RELAY_ROOT="$HOME/model-workspace"
+mkdir -p "$RELAY_ROOT"/{models,third_party,records/versions}
 ```
 
-需要可访问且支持 BF16 的 NVIDIA GPU、兼容的 PyTorch / CUDA、FlashAttention 2、FFmpeg，以及模型依赖的音频库。权重、环境和第三方模型源码不随本仓库分发，使用时遵循各上游许可证。
+Stop if the GPU is missing. The optional CPU-only contract tests below can still run. Downloads require access to GitHub, Hugging Face and Python package indexes. Neither model weights nor fully locked CUDA environments ship with this project.
 
-## 运行
+## 2. Fetch the pinned source and weights
 
-TTS 终端：
+For a fresh workspace, use [the manifest](model-manifest.example.json) to check out the M5 source and download three exact model snapshots. The following helper uses a separate environment so the download tools do not change either worker. If using an existing workspace, compare its contents and revisions before replacing anything.
+
+```bash
+conda create -y -n relay-download python=3.11
+conda activate relay-download
+python -m pip install huggingface_hub
+python - <<'PY'
+import json, os, subprocess
+from pathlib import Path
+from huggingface_hub import snapshot_download
+
+root = Path(os.environ["RELAY_ROOT"])
+source = Path(os.environ["REPO"]) / "backend/model-manifest.example.json"
+manifest = json.loads(source.read_text(encoding="utf-8"))
+m5 = manifest["m5_source"]
+repo = root / "third_party/M5-TTS"
+if not repo.exists():
+    subprocess.run(["git", "clone", m5["repo_url"], str(repo)], check=True)
+subprocess.run(["git", "-C", str(repo), "checkout", "--detach", m5["revision"]], check=True)
+for name in ("m5_custom", "m5_codec", "qwen_asr"):
+    spec = manifest[name]
+    snapshot_download(repo_id=spec["repo_id"], revision=spec["revision"],
+                      local_dir=str(root / "models" / name))
+(root / "records/versions/model-manifest.json").write_bytes(source.read_bytes())
+PY
+```
+
+The expected paths below are relative to `$RELAY_ROOT`. Keep the full snapshots, including weight shards. The listed files are just the readiness checks.
+
+```text
+models/m5_custom/config.json
+models/m5_custom/conditioning.json
+models/m5_codec/config.json
+models/qwen_asr/config.json
+third_party/M5-TTS/inference.py
+records/versions/model-manifest.json
+```
+
+## 3. Create the two worker environments
+
+The launcher checks the active Conda environment by name. Keep these names even if you choose different installation paths. Install FlashAttention **after** PyTorch. Use a compatible wheel or ensure `nvcc --version` matches the CUDA toolchain before compiling. The versions below follow upstream setup guidance. Your driver, toolkit and installed packages must be compatible.
+
+```bash
+conda create -y -n relay-m5 python=3.10
+conda activate relay-m5
+python -m pip install -r "$RELAY_ROOT/third_party/M5-TTS/requirements.txt"
+python -m pip install --no-build-isolation flash-attn==2.7.3
+python -m pip install -r "$REPO/backend/relay_http/requirements-http.txt"
+python -m pip check
+
+conda create -y -n relay-asr python=3.12
+conda activate relay-asr
+python -m pip install qwen-asr numpy soundfile packaging ninja wheel setuptools
+python -m pip install --no-build-isolation 'flash-attn>=2,<3'
+python -m pip install -r "$REPO/backend/relay_http/requirements-http.txt"
+python -m pip check
+```
+
+Run both checks before starting the servers. A failed import or assertion means the worker cannot run even if the HTTP server starts. If ASR installed CPU-only PyTorch, install the [CUDA-enabled build](https://pytorch.org/get-started/locally/) for your system and reinstall matching FlashAttention.
+
+```bash
+for env in relay-m5 relay-asr; do
+  conda run -n "$env" python -c 'import torch, flash_attn, fastapi, uvicorn
+print(torch.__version__, torch.version.cuda, flash_attn.__version__)
+assert torch.cuda.is_available() and torch.cuda.is_bf16_supported()'
+done
+conda run -n relay-asr python -c 'from qwen_asr import Qwen3ASRModel'
+```
+
+## 4. Run the servers
+
+Open two WSL terminals at the repository root. Use the **same absolute workspace** for both services. The launcher disables model downloads during inference. Keep the terminals open and use Ctrl+C to stop them.
+
+**Terminal 1**
 
 ```bash
 conda activate relay-m5
-export RELAY_ROOT=/path/to/model-workspace
-bash /path/to/LostInTranscription/backend/relay_http/start.sh tts
+export RELAY_ROOT="$HOME/model-workspace"
+bash backend/relay_http/start.sh tts
 ```
 
-ASR 终端：
+**Terminal 2**
 
 ```bash
 conda activate relay-asr
-export RELAY_ROOT=/path/to/model-workspace
-bash /path/to/LostInTranscription/backend/relay_http/start.sh asr
+export RELAY_ROOT="$HOME/model-workspace"
+bash backend/relay_http/start.sh asr
 ```
 
-在 Windows 检查 http://127.0.0.1:8011/health 和 http://127.0.0.1:8012/health ，configured=true。model_loaded=false 是按请求加载的正常状态。
+Manual startup works with custom installation paths. The optional automatic launcher in [services.ts](../src/services.ts) targets the original development layout with default ports, WSL distribution `Ubuntu-24.04`, user `relay`, workspace `/home/relay/lit`, Micromamba at `/opt/mamba/bin/micromamba` and root prefix `/opt/relay`. It also checks for a sibling `model-workspace/start.sh`. A fresh manual setup does not require that file.
 
-两服务必须使用相同 RELAY_ROOT。保持前台终端开启，可直接观察日志；Ctrl+C 停止。端口占用时先确认是否已有服务，勿重复启动。
+## 5. Verify the entire path
 
-## HTTP 接口
+First, in **Windows PowerShell**, verify that Windows can reach both Linux ports.
 
-| 操作 | 请求 | 返回 |
-|---|---|---|
-| 合成 | POST :8011/tts，JSON：request_id、dialect、text | job_id、audio_url、audio_sha256 |
-| 下载 | GET :8011/audio/{job_id}/output | WAV 原始字节 |
-| 识别 | POST :8012/asr?dialect=...&request_id=...，请求体为音频原始字节 | text_raw、input_audio_sha256 |
+```powershell
+Invoke-RestMethod http://127.0.0.1:8011/health
+Invoke-RestMethod http://127.0.0.1:8012/health
+```
 
-dialect：普通话 zh、粤语 yue、川渝话 chuan。普通话 TTS 使用 lang=Chinese, accent=None；方言使用对应 accent。ASR 查询参数 language_mode 默认为 auto，使用 language=None 自动判断。设为 known 时，普通话和川渝话映射到 Chinese，粤语映射到 Cantonese。川渝话只限定为中文，不指定四川口音。结果中的 model.language_setting 和 model.language_mode 记录实际配置。简体/繁体的回放显示由客户端处理，text_raw 保留模型输出。
+Expect services `tts` and `asr`, each with `configured=true`. Check the `missing` list if false. The normal idle response is `model_loaded=false`. Health checks inspect files without loading models.
 
-本地游戏的「AI配置」提供「识别方式」，可选「自动判断」或「按朗读方言」。后者使用上一棒朗读席位的预设语种，真人可能说出不同语种。旧设置文件默认迁移为自动判断。更新后需从本仓库的 backend/relay_http/start.sh 启动 ASR 服务，确保同目录的 language.py、server.py、infer_job.py 和 common.py 都来自新版源码。仅重建 Windows 客户端不会更新 WSL 中的独立代码副本。
-
-文本限 1–120 字符；音频限 0.2–40 秒、8 MiB。服务仅监听本机 loopback。任务数据保存在 RELAY_ROOT/records/http 下。
-
-429/GPU_BUSY 表示共享锁已被其他请求占用，等待当前推理结束后重试。客户端断连不代表推理已取消。不要删除运行中的 gpu.lock；默认推理超时 480 秒，可用 RELAY_JOB_TIMEOUT 调整，客户端超时需留出传输余量。
-
-## 接口检查
-
-在安装 HTTP 依赖的 Linux Python 环境运行：
+Next, in a third **WSL terminal**, exercise both models with one short Chinese prompt. Allow time for the two model loads.
 
 ```bash
-python -m unittest discover -s /path/to/LostInTranscription/backend/relay_http/tests -v
+conda activate relay-asr
+python - <<'PY'
+import httpx
+with httpx.Client(timeout=510, trust_env=False) as client:
+    tts = "http://127.0.0.1:8011"
+    job = client.post(tts + "/tts", json={
+        "request_id": "check-tts", "dialect": "zh", "text": "红鲤鱼与绿鲤鱼与驴"
+    }).raise_for_status().json()
+    wav = client.get(tts + job["audio_url"]).raise_for_status().content
+    result = client.post("http://127.0.0.1:8012/asr",
+                         params={"request_id": "check-asr", "dialect": "zh"},
+                         content=wav).raise_for_status().json()
+    assert job["audio_sha256"] == result["input_audio_sha256"]
+    print(result["text_raw"])
+PY
+```
+
+A transcript and matching audio hashes confirm that the same WAV reached the recognizer. Recognition can differ from the prompt. In the Windows app, choose local models and save a dialect selection.
+
+## API and operation
+
+| Request | Input | Output |
+| --- | --- | --- |
+| `POST :8011/tts` | JSON with `request_id`, `dialect`, `text` (1–120 characters) | `job_id`, `audio_url`, `audio_sha256` |
+| `GET :8011/audio/{job_id}/output` | Job ID from synthesis | WAV bytes |
+| `POST :8012/asr` | Raw audio (0.2–40 s, up to 8 MiB), query parameters `request_id`, `dialect`, optional `language_mode` | `text_raw`, `input_audio_sha256`, model details |
+
+Use `zh` for Mandarin, `yue` for Cantonese or `chuan` for Sichuan–Chongqing speech. Recognition defaults to `auto`. In `known` mode the preceding speaker's selected dialect sets the language hint. Mandarin and Sichuan–Chongqing both map to Chinese, and Cantonese maps to Cantonese. A human speaker may deviate from this setting. Update the full backend directory and restart ASR if `language_modes` is missing from health. Rebuilding Electron alone leaves separate Linux copies unchanged.
+
+- **Connection refused**. Check each terminal for import errors or port conflicts. If Linux can reach the ports but Windows cannot, check WSL localhost forwarding. Keep the servers bound to loopback.
+- **GPU_BUSY / 429**. Wait for the previous job. Closing a game can leave inference running. Keep `gpu.lock` intact. Optional `RELAY_GPU_WAIT` controls lock waiting in seconds (default 0, capped at 120).
+- **Timeout or failed worker**. Inspect `$RELAY_ROOT/records/http/{tts,asr}/<job_id>/worker.log` and `record.json`. The manual worker timeout `RELAY_JOB_TIMEOUT` defaults to 480 seconds. Allow for lock waiting and transfer time in the Windows `LOCAL_TIMEOUT_MS` setting. Job folders retain text and audio. Treat them as private.
+- **Missing models**. Confirm that both terminals point to the same root and snapshots include full weight files. A manifest describes the files but cannot replace them.
+
+## CPU-only HTTP tests
+
+From the repository root on Linux or WSL, use a separate environment to check the HTTP contract and scheduling without downloading models.
+
+```bash
+conda create -y -n relay-tests python=3.11
+conda activate relay-tests
+python -m pip install -r backend/relay_http/requirements-http.txt
+python -m unittest discover -s backend/relay_http/tests -v
 ```
